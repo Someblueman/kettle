@@ -31,7 +31,7 @@ TEST_BINS = $(addprefix $(BUILD)/,$(TESTS)) $(patsubst %,$(BUILD)/test-example-%
 EXAMPLES = $(BUILD)/kettle-example $(BUILD)/kettle-workspace $(addprefix $(BUILD)/kettle-,$(EXAMPLE_TESTS))
 PTY_SUPPORT = $(patsubst %,$(BUILD)/pty-%.o,pty_support screen_support fixture_support)
 
-.PHONY: all core examples test test-pty check sanitize install uninstall clean
+.PHONY: all core examples pieces test test-pty check sanitize install uninstall clean
 all: $(LIB)
 core: $(BUILD)/libkettle-core.a
 examples: $(EXAMPLES)
@@ -68,6 +68,18 @@ $(BUILD)/kettle-program-fixture: tests/kettle/program_fixture.c $(LIB)
 $(BUILD)/test-workspace-child: tests/c/test_workspace_child.c | $(BUILD)
 	$(CC) $(FLAGS) $^ -o $@
 
+# Each program in docs/pieces.md, under the name in the comment above it.
+PIECES = $(shell sed -n 's/^<!-- \([a-z]*\)\.c -->$$/\1/p' docs/pieces.md)
+.SECONDARY: $(PIECES:%=$(BUILD)/pieces/%.c)
+pieces: $(addprefix $(BUILD)/pieces/,$(PIECES))
+	$(BUILD)/pieces/testing
+$(BUILD)/pieces/%.c: docs/pieces.md
+	@mkdir -p $(BUILD)/pieces
+	awk -v name="$*" '$$0 == "<!-- " name ".c -->" {found = 1} /^```$$/ {if (on) exit} on {print} \
+		found && /^```c$$/ {on = 1}' docs/pieces.md > $@
+$(BUILD)/pieces/%: $(BUILD)/pieces/%.c $(LIB)
+	$(CC) $(FLAGS) $^ -o $@
+
 test: $(TEST_BINS)
 	@set -e; for test in $^; do $$test > $$test.log 2>&1 || { cat $$test.log; echo "FAIL $$test"; exit 1; }; \
 		echo "ok   $${test##*/}"; done
@@ -75,7 +87,7 @@ test: $(TEST_BINS)
 test-pty: examples $(BUILD)/test-workspace-child $(BUILD)/kettle-program-fixture $(BUILD)/test-pty $(BUILD)/test-program-pty
 	$(BUILD)/test-program-pty
 	$(BUILD)/test-pty
-check: test test-pty
+check: test pieces test-pty
 # Address checks are Linux only here, as in the runs this was tested with.
 sanitize:
 	$(MAKE) BUILD_DIR=$(BUILD)/sanitize check \

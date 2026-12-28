@@ -57,27 +57,75 @@ cc -std=c99 app.c $(pkg-config --cflags --libs kettle) -o app
 You need GNU make and a C99 compiler. You can also copy `src/kettle` into your
 project and compile its `.c` files with your own.
 
-## What is in it
+## What you can build with it
 
-- **A runtime.** Keys, mouse, paste, resizes, timers, child processes and file
-  descriptors arrive as messages. An idle program sleeps, a frame writes only
-  the cells that changed, and the terminal is restored even after a crash.
-- **Components.** Lists, tables, text fields, forms, dialogs, tabs, a command
-  palette, notifications, and help made from your key bindings.
-- **Themes.** You draw with names such as "muted" or "danger". The theme turns
-  them into colours for 24-bit, 256 or 16 colour terminals, or none.
-- **Drawing.** Markdown, coloured source code, charts, graphs, shadows and
-  layout.
-- **A terminal inside your program.** Run a shell in a pane, with scrollback.
-  It understands [a limited set of sequences](src/kettle/TERMINAL.md), not all
-  of xterm.
-- **Tests without a terminal.** Send keys, move the clock and read the screen
-  as text.
+Click a picture for a complete program that makes it.
 
-The [guide](src/kettle/README.md) explains each part, and the
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/pieces.md#list"><b>List</b><br><img src="assets/pieces/list.png" alt="A list of cities with a status dot, a note at the right and one row selected"></a></td>
+<td width="50%" valign="top"><a href="docs/pieces.md#table"><b>Table</b><br><img src="assets/pieces/table.png" alt="A table of files sorted by size"></a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/pieces.md#form"><b>Form</b><br><img src="assets/pieces/form.png" alt="A form with a name, a size and a switch for backups"></a></td>
+<td width="50%" valign="top"><a href="docs/pieces.md#dialog"><b>Dialog</b><br><img src="assets/pieces/dialog.png" alt="A red dialog that asks whether to delete 214 photos"></a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/pieces.md#keys-footer-and-command-palette"><b>Keys, footer and command palette</b><br><img src="assets/pieces/palette.png" alt="A command palette with the word open half typed, above a footer of keys"></a></td>
+<td width="50%" valign="top"><a href="docs/pieces.md#tabs-and-a-log"><b>Tabs and a log</b><br><img src="assets/pieces/log.png" alt="A server log with coloured status codes under two tabs"></a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/pieces.md#spinner-progress-bar-and-notifications"><b>Spinner, progress bar and notifications</b><br><img src="assets/pieces/progress.png" alt="A download at two thirds with a warning in the corner"></a></td>
+<td width="50%" valign="top"><a href="docs/pieces.md#text-box"><b>Text box</b><br><img src="assets/pieces/chat.png" alt="A sent message above a box with the next one being typed"></a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/pieces.md#markdown-and-source-code"><b>Markdown and source code</b><br><img src="assets/pieces/markdown.png" alt="Release notes with a list, a quote and coloured code"></a></td>
+<td width="50%" valign="top"><a href="docs/pieces.md#charts"><b>Charts</b><br><img src="assets/pieces/charts.png" alt="Columns for visits, a curve for load and a bar for disk use"></a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/pieces.md#graph"><b>Graph</b><br><img src="assets/pieces/graph.png" alt="Compile and lint lead to test, which leads to deploy"></a></td>
+<td width="50%" valign="top"><a href="docs/pieces.md#a-terminal-inside-your-program"><b>A terminal inside your program</b><br><img src="assets/pieces/shell.png" alt="A shell in a panel that has just run ls and echo"></a></td>
+</tr>
+</table>
+
+There is also [a page for your own theme](docs/pieces.md#your-own-theme) and one
+for [testing without a terminal](docs/pieces.md#testing).
+
+## How the pieces fit in
+
+Every piece works the same way. This adds a list to a program:
+
+```diff
+ struct model {
++    struct kt_list list;
+ };
+
+ /* once, at the start: city() describes a row, CITIES says how many there are */
++kt_list_init(&m->list, city, m, CITIES);
+
+ /* in update */
++if (msg->type == KT_MSG_RESIZE) kt_list_place(&m->list, where_it_goes);
++if (kt_list_update(&m->list, msg, cmds) == KT_LIST_CHOSEN) open_city(kt_list_index(&m->list));
+
+ /* in view */
++kt_list_view(&m->list, canvas, m->list.area);
+```
+
+Tables, forms, dialogs and the rest have the same four calls. [The
+pieces](docs/pieces.md) has a program for each.
+
+## What runs underneath
+
+- **The event loop.** Keys, mouse, paste, resizes, timers, child processes and
+  file descriptors arrive as messages. An idle program sleeps, a frame writes
+  only the cells that changed, and the terminal is restored even after a crash.
+- **Colours that fit the terminal.** You draw with names such as "muted" or
+  "danger". The theme turns them into 24-bit, 256 or 16 colours, or none.
+
+The [guide](src/kettle/README.md) explains each part in depth, and the
 [headers](src/kettle) are the full reference.
 
-## Examples
+## Larger examples
 
 ```sh
 make examples
@@ -104,6 +152,7 @@ build/kettle-workspace --shell   # panes with a real shell in one
 
 ```sh
 make test        # everything that needs no terminal
+make pieces      # the programs in docs/pieces.md
 make test-pty    # the examples on real pseudo-terminals
 make sanitize    # both, with the compiler's memory and undefined behaviour checks
 ```
