@@ -47,7 +47,7 @@ try the next one when it answers `_IGNORED`.
 
 A scrolling list over your own data. Press `/` to filter it as you type.
 
-<img src="../assets/pieces/list.png" width="480" alt="A list of cities with a status dot, a note at the right and one row selected">
+<img src="../assets/pieces/list.png" width="560" alt="A list of cities with a status dot, a note at the right and one row selected">
 
 <!-- list.c -->
 ```c
@@ -106,7 +106,7 @@ Set `item->header` for section headings, or `list.item_height = 2` for a second 
 
 Columns that share the width. The table draws the headings and the selection and reports how to sort. You sort the rows.
 
-<img src="../assets/pieces/table.png" width="480" alt="A table of files sorted by size">
+<img src="../assets/pieces/table.png" width="560" alt="A table of files sorted by size">
 
 <!-- table.c -->
 ```c
@@ -116,7 +116,9 @@ Columns that share the width. The table draws the headings and the selection and
 
 struct file { const char *name; int size; const char *kind; };
 static struct file files[] = {{"program.c", 58, "source"}, {"README.md", 31, "text"}, {"gallery.gif", 217, "image"},
-                              {"table.c", 14, "source"}, {"LICENSE", 1, "text"}, {"unicode.c", 9, "source"}};
+                              {"table.c", 14, "source"}, {"LICENSE", 1, "text"}, {"unicode.c", 9, "source"},
+                              {"banner.png", 96, "image"}, {"theme.c", 12, "source"}, {"layout.c", 7, "source"},
+                              {"notes.md", 4, "text"}, {"list.c", 11, "source"}, {"Makefile", 6, "text"}};
 #define FILES (sizeof(files) / sizeof(files[0]))
 static const struct kt_table_column columns[] = {
     {"NAME", KT_MIN(12), KT_ALIGN_LEFT}, {"KIND", KT_FIXED(10), KT_ALIGN_LEFT}, {"KB", KT_FIXED(6), KT_ALIGN_RIGHT}};
@@ -172,7 +174,7 @@ int main(void) {
 
 Text fields, choices and switches, with hints and checks. Tab moves between them and Enter submits.
 
-<img src="../assets/pieces/form.png" width="480" alt="A form with a name, a size and a switch for backups">
+<img src="../assets/pieces/form.png" width="560" alt="A form with a name, a size and a switch for backups">
 
 <!-- form.c -->
 ```c
@@ -230,7 +232,7 @@ Pass `NULL` as the title to draw the fields without a panel. A single text field
 
 A question over your screen. The screen behind it dims, and keys go to the dialog until it closes.
 
-<img src="../assets/pieces/dialog.png" width="480" alt="A red dialog that asks whether to delete 214 photos">
+<img src="../assets/pieces/dialog.png" width="560" alt="A red dialog that asks whether to delete 214 photos">
 
 <!-- dialog.c -->
 ```c
@@ -290,7 +292,7 @@ int main(void) {
 
 List your keys once. The footer, the help and the command palette all come from that list, so they always agree.
 
-<img src="../assets/pieces/palette.png" width="480" alt="A command palette with the word open half typed, above a footer of keys">
+<img src="../assets/pieces/palette.png" width="560" alt="A command palette with the word open half typed, above a footer of keys">
 
 <!-- palette.c -->
 ```c
@@ -371,7 +373,7 @@ int main(void) {
 
 Tabs switch pages. The log stays at the newest line until the reader scrolls up.
 
-<img src="../assets/pieces/log.png" width="480" alt="A server log with coloured status codes under two tabs">
+<img src="../assets/pieces/log.png" width="560" alt="A server log with coloured status codes under two tabs">
 
 <!-- log.c -->
 ```c
@@ -438,7 +440,7 @@ int main(void) {
 
 Each asks for its own timer and stops it when nothing moves, so an idle program sleeps.
 
-<img src="../assets/pieces/progress.png" width="480" alt="A download at two thirds with a warning in the corner">
+<img src="../assets/pieces/progress.png" width="560" alt="A download at two thirds with a warning in the corner">
 
 <!-- progress.c -->
 ```c
@@ -499,7 +501,7 @@ int main(void) {
 
 Several lines that wrap to the width. Enter sends, ctrl+j starts a new line, and a paste keeps its lines.
 
-<img src="../assets/pieces/chat.png" width="480" alt="A sent message above a box with the next one being typed">
+<img src="../assets/pieces/chat.png" width="560" alt="A sent message above a box with the next one being typed">
 
 <!-- chat.c -->
 ```c
@@ -545,7 +547,7 @@ int main(void) {
 
 Drawn straight from your text, so text that is still arriving works too.
 
-<img src="../assets/pieces/markdown.png" width="480" alt="Release notes with a list, a quote and coloured code">
+<img src="../assets/pieces/markdown.png" width="560" alt="Release notes with a list, a quote and coloured code">
 
 <!-- markdown.c -->
 ```c
@@ -594,7 +596,7 @@ int main(void) {
 
 Columns, a line and a bar. This example also shows that you can draw one frame and exit, without the event loop.
 
-<img src="../assets/pieces/charts.png" width="480" alt="Columns for visits, a curve for load and a bar for disk use">
+<img src="../assets/pieces/charts.png" width="560" alt="Columns for visits, a curve for load and a bar for disk use">
 
 <!-- charts.c -->
 ```c
@@ -630,7 +632,7 @@ int main(void) {
 
 Cards joined by lines, for builds and other steps that depend on each other. The edge of a card that works glows.
 
-<img src="../assets/pieces/graph.png" width="480" alt="Compile and lint lead to test, which leads to deploy">
+<img src="../assets/pieces/graph.png" width="560" alt="Compile and lint lead to test, which leads to deploy">
 
 <!-- graph.c -->
 ```c
@@ -689,7 +691,7 @@ int main(void) {
 
 Views name what a thing is, and the theme says how it looks. Colours are converted for terminals that show fewer.
 
-<img src="../assets/pieces/theme.png" width="480" alt="A panel in a green theme with an amber accent">
+<img src="../assets/pieces/theme.png" width="560" alt="A panel in a green theme with an amber accent">
 
 <!-- theme.c -->
 ```c
@@ -737,7 +739,7 @@ int main(void) {
 
 A real shell in a panel. The same works for an editor or any other program.
 
-<img src="../assets/pieces/shell.png" width="480" alt="A shell in a panel that has just run ls and echo">
+<img src="../assets/pieces/shell.png" width="560" alt="A shell in a panel that has just run ls and echo">
 
 <!-- shell.c -->
 ```c

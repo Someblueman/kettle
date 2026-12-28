@@ -1,12 +1,57 @@
-# Kettle
+<p align="center">
+  <img src="assets/banner.webp" width="100%" alt="Kettle: terminal applications in plain C. A smiling copper kettle, drawn in terminal cells, lets off steam.">
+</p>
 
-Terminal applications in plain C. You write three functions, and Kettle runs
-the event loop, draws the screen and puts the terminal back afterwards. It has
-no dependencies, not even ncurses.
+<p align="center">
+  <a href="https://github.com/Someblueman/kettle/actions/workflows/test.yml"><img src="https://github.com/Someblueman/kettle/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-E07F3F" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/C99-no%20dependencies-E07F3F" alt="C99, no dependencies">
+  <img src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS-E07F3F" alt="Runs on Linux and macOS">
+</p>
 
-![The gallery example: a moving graph, themes, Markdown, a text box and a dialog](assets/gallery.gif)
+<p align="center">
+  <a href="#your-first-program"><b>Your first program</b></a> ·
+  <a href="#what-is-in-the-box"><b>What is in the box</b></a> ·
+  <a href="docs/pieces.md"><b>Examples to copy</b></a> ·
+  <a href="src/kettle/README.md"><b>Guide</b></a>
+</p>
 
-## A first program
+**Build the kind of terminal application people keep open all day.** Kettle
+gives a C program lists, forms, dialogs, charts, themes, mouse support and
+smooth movement. You write three functions, and it does the rest.
+
+<p align="center">
+  <img src="assets/brew.webp" alt="brew, a tea timer: a tea is chosen, the kettle heats over a flame and steams while a chart follows the temperature, the tea steeps, a new tea is added in a form, and the theme changes">
+</p>
+
+That is [`brew`](examples/brew.c), a tea timer in one C file. The kettle, the
+steam and the big figures are ordinary terminal text. Put it on yourself:
+
+```sh
+git clone https://github.com/Someblueman/kettle
+cd kettle
+make examples
+build/kettle-brew --fast
+```
+
+## Why Kettle
+
+- **Nothing to install first.** No ncurses, no package manager, no runtime. It is
+  C99 and the system's own libraries, and you can copy it into your project.
+- **Small.** The [counter example](examples/counter.c) is a complete program that strips
+  to 84 KB, with Kettle inside it.
+- **Quiet.** A program with nothing to do sleeps. When something changes, only
+  the cells that changed are written, which you notice over a slow connection.
+- **It cleans up.** The terminal is put back as it was, even after a crash.
+- **You can test it.** A test presses keys, moves the clock and reads the screen,
+  without a terminal and without waiting.
+
+## Your first program
+
+Your program is a struct. `update` changes it when something happens, and `view`
+draws it. Kettle works out when to call them.
+
+<p align="center"><img src="assets/first.png" width="380" alt="A panel called counter that says Count: 8"></p>
 
 ```c
 #include <kettle/program.h>
@@ -44,20 +89,17 @@ int main(void) {
 }
 ```
 
-Install Kettle, then build it:
+Install Kettle and build it with GNU make and any C99 compiler:
 
 ```sh
-git clone https://github.com/Someblueman/kettle
-cd kettle
 sudo make install          # or: make install PREFIX=$HOME/.local
-
 cc -std=c99 app.c $(pkg-config --cflags --libs kettle) -o app
 ```
 
-You need GNU make and a C99 compiler. You can also copy `src/kettle` into your
-project and compile its `.c` files with your own.
+You can also copy `src/kettle` into your project and compile its `.c` files with
+your own.
 
-## What you can build with it
+## What is in the box
 
 Click a picture for a complete program that makes it.
 
@@ -88,12 +130,8 @@ Click a picture for a complete program that makes it.
 </tr>
 </table>
 
-There is also [a page for your own theme](docs/pieces.md#your-own-theme) and one
-for [testing without a terminal](docs/pieces.md#testing).
-
-## How the pieces fit in
-
-Every piece works the same way. This adds a list to a program:
+They all work the same way, so once you know one, you know the rest. This adds a
+list to a program:
 
 ```diff
  struct model {
@@ -111,51 +149,61 @@ Every piece works the same way. This adds a list to a program:
 +kt_list_view(&m->list, canvas, m->list.area);
 ```
 
-Tables, forms, dialogs and the rest have the same four calls. [The
-pieces](docs/pieces.md) has a program for each.
+## One program, any terminal
 
-## What runs underneath
+You draw with names such as "muted" or "danger", and the theme says what they look
+like. Change the theme while the program runs and everything follows. This is one
+screen in three of them:
 
-- **The event loop.** Keys, mouse, paste, resizes, timers, child processes and
-  file descriptors arrive as messages. An idle program sleeps, a frame writes
-  only the cells that changed, and the terminal is restored even after a crash.
-- **Colours that fit the terminal.** You draw with names such as "muted" or
-  "danger". The theme turns them into 24-bit, 256 or 16 colours, or none.
+<p align="center"><img src="assets/themes.png" alt="The tea timer cut in three: a warm copper theme, a cool dark one and a light one"></p>
 
-The [guide](src/kettle/README.md) explains each part in depth, and the
-[headers](src/kettle) are the full reference.
+Kettle turns the colours into 24-bit, 256 or 16, or leaves them out, depending on
+what the terminal can show. [Your own theme](docs/pieces.md#your-own-theme) is one
+table of colours.
 
-## Larger examples
+## Tests that press the keys
 
-```sh
-make examples
-build/kettle-gallery             # the recording above
-build/kettle-counter             # the smallest complete application
-build/kettle-components          # most components in one screen
-build/kettle-themes              # styles and themes
-build/kettle-workspace --shell   # panes with a real shell in one
+```diff
+ kt_test_type(test, "j\r");             /* choose the second tea */
+ kt_test_advance(test, 5000);           /* five seconds, at once */
+ assert(strstr(kt_test_screen(test), "Time left"));
 ```
+
+The tests of the tea timer brew a whole cup this way, in a few milliseconds.
+[Testing](docs/pieces.md#testing) has a full example, and
+[`brew_test.c`](examples/brew_test.c) a larger one.
+
+## Built with Kettle
+
+<p align="center"><a href="https://github.com/Someblueman/hydra"><img src="assets/hydra.png" alt="Hydra's control centre: a list of agents, a graph of a running plan with its timings, and live output"></a></p>
+
+**[Hydra](https://github.com/Someblueman/hydra)** runs coding agents side by side
+and on other machines. Kettle was made for its control centre, with live terminals,
+diffs and moving graphs in one screen, and still drives it.
+
+Have you made something with Kettle? Open an issue and show it.
+
+## More to look at
+
+- [The pieces](docs/pieces.md): a picture and a complete program for each part.
+- [The guide](src/kettle/README.md): how it all works, in depth.
+- [The headers](src/kettle): the full reference.
+- [`examples/`](examples): `brew`, `gallery`, `components`, `themes`, `counter`, and
+  `workspace --shell` with a real shell in a pane.
 
 ## Good to know
 
 - **It is young.** The API still changes and there is no stable release yet, so
   pin a commit.
-- **Linux and macOS** are tested. The runtime needs POSIX. The drawing core is
-  plain C99 without any system calls, and `make core` builds only that. There is
-  no Windows support.
+- **Linux and macOS** are tested. The runtime needs POSIX, so there is no Windows
+  support. The drawing core is plain C99 without system calls, and `make core`
+  builds only that.
 - **Wide characters and emoji** take the right number of cells. Right-to-left
   text is not reordered.
-- Kettle started in [Hydra](https://github.com/Someblueman/hydra), whose
-  control centre is built with it.
 
-## Tests
-
-```sh
-make test        # everything that needs no terminal
-make pieces      # the programs in docs/pieces.md
-make test-pty    # the examples on real pseudo-terminals
-make sanitize    # both, with the compiler's memory and undefined behaviour checks
-```
+To work on Kettle itself, run `make check`. It tests the library, the programs in
+the documentation and the examples on real pseudo-terminals. `make sanitize` adds
+the compiler's memory and undefined behaviour checks.
 
 ## License
 

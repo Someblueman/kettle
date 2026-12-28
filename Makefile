@@ -26,7 +26,7 @@ PUBLIC_HEADERS = $(filter-out %_internal.h,$(wildcard src/kettle/*.h))
 LIB = $(BUILD)/libkettle.a
 
 TESTS = $(filter-out test_kettle_check,$(basename $(notdir $(wildcard tests/c/test_kettle*.c))))
-EXAMPLE_TESTS = counter themes components gallery
+EXAMPLE_TESTS = counter brew themes components gallery
 TEST_BINS = $(addprefix $(BUILD)/,$(TESTS)) $(patsubst %,$(BUILD)/test-example-%,$(EXAMPLE_TESTS))
 EXAMPLES = $(BUILD)/kettle-example $(BUILD)/kettle-workspace $(addprefix $(BUILD)/kettle-,$(EXAMPLE_TESTS))
 PTY_SUPPORT = $(patsubst %,$(BUILD)/pty-%.o,pty_support screen_support fixture_support)
