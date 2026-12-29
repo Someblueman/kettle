@@ -73,6 +73,12 @@ int main(void) {
     size_t split, i;
     const char *stream = "\033[2J\033[2;3Hcaf\xc3\xa9\xe7\x95\x8c\033[31m!\033[0m\r\nnext\033(0lqk\033(B\033)0\016x\017\033[?1049hALT\033[?1049l\033[6n";
     assert(kt_term_init(&t, primary, alternate, 20, 8, history, 4, 10, 4));
+    feed("\033[1;2r\033[?6h\033[3;4r");
+    assert(t.primary.y == 2);
+    kt_term_reset(&t);
+    feed("👨‍👩‍👧‍👦 OK");
+    assert(at(3,0) == 'O' && at(4,0) == 'K');
+    kt_term_reset(&t);
     graphics();
     clusters();
     insertion();

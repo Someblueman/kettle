@@ -10,6 +10,10 @@ static void clusters(void) {
     kt_text(&c, (struct kt_rect){0,0,8,1}, "\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x92\xbb\xe2\x80\x8b\xe2\x9d\xa4\xef\xb8\x8fZ", KT_BASE);
     assert(cells[0].glyph == 0x1f468 && cells[0].combining_count == 2 && cells[1].width == 0);
     assert(cells[2].glyph == 0x2764 && cells[2].width == 2 && cells[3].width == 0 && cells[4].glyph == 'Z');
+    kt_text(&c, (struct kt_rect){0,1,8,1}, "👨‍👩‍👧‍👦 OK", KT_BASE);
+    assert(kt_text_width("👨‍👩‍👧‍👦 OK") == 5 && cells[11].glyph == 'O' && cells[12].glyph == 'K');
+    kt_text(&c, (struct kt_rect){0,2,1,1}, "❤️", KT_BASE);
+    assert(cells[16].width == 1 && !cells[16].combining_count);
     assert(kt_cell_join(NULL, 0x301) == KT_JOIN_DROP && kt_cell_join(NULL, 27) == KT_JOIN_NONE);
     assert(kt_cell_join(&cells[0], 0x202e) == KT_JOIN_DROP);
 }

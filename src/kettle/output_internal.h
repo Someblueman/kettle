@@ -3,6 +3,15 @@
 /* Shared between the library's own files. Not an application interface. */
 #include "kettle.h"
 
+/* If a joiner took the last slot, consuming its partner must also
+ * retire the joiner. Otherwise every subsequent glyph joins forever. */
+static inline void kt_store_join(struct kt_cell *base, uint32_t cp) {
+    if (base->combining_count < KT_COMBINING_MAX)
+        base->combining[base->combining_count++] = cp;
+    else if (base->combining[KT_COMBINING_MAX - 1] == 0x200dU && cp != 0x200dU)
+        base->combining[--base->combining_count] = 0;
+}
+
 /* The part of r's first row that is on the canvas; empty when none is. */
 struct kt_rect kt_visible_row(const struct kt_canvas *c, struct kt_rect r);
 /* Decodes one scalar and returns the bytes it took; an invalid byte is '?'. */

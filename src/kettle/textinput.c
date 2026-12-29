@@ -99,7 +99,8 @@ static void keep_cursor_visible(struct kt_textinput *t) {
     int room = text_room(t);
     if (t->offset > t->cursor) t->offset = t->cursor;
     if (room < 1) return;
-    while (t->offset < t->cursor && kt_ui_columns(text, t->offset, t->cursor) > room)
+    while (t->offset < t->cursor &&
+           kt_text_fit(text + t->offset, t->cursor - t->offset, room, NULL) < t->cursor - t->offset)
         t->offset = kt_ui_after(text, t->length, t->offset);
     /* After a deletion the text left of the window comes back into the room. */
     while (t->offset && kt_ui_columns(text, kt_ui_before(text, t->offset), t->length) <= room)
@@ -135,7 +136,7 @@ static bool insert_scalar(struct kt_textinput *t, uint32_t cp) {
 
 /* Typed or pasted text, one scalar at a time: breaks and tabs become
  * spaces, other controls are left out, invalid bytes become '?'. */
-bool kt_textinput_insert(struct kt_textinput *t, const char *bytes, size_t length) {
+static bool insert_bytes(struct kt_textinput *t, const char *bytes, size_t length) {
     size_t at = 0;
     bool any = false;
     while (at < length) {
@@ -147,6 +148,12 @@ bool kt_textinput_insert(struct kt_textinput *t, const char *bytes, size_t lengt
         any = true;
     }
     return any;
+}
+
+bool kt_textinput_insert(struct kt_textinput *t, const char *bytes, size_t length) {
+    if (!insert_bytes(t, bytes, length)) return false;
+    (void)changed(t);
+    return true;
 }
 
 static void erase(struct kt_textinput *t, size_t from, size_t to) {
@@ -161,7 +168,7 @@ static void erase(struct kt_textinput *t, size_t from, size_t to) {
 void kt_textinput_set(struct kt_textinput *t, const char *value) {
     text_of(t)[0] = '\0';
     t->length = t->cursor = t->offset = 0;
-    if (value) (void)kt_textinput_insert(t, value, strlen(value));
+    if (value) (void)insert_bytes(t, value, strlen(value));
     (void)changed(t);
 }
 
@@ -236,7 +243,7 @@ enum kt_textinput_result kt_textinput_update(struct kt_textinput *t, const struc
     (void)cmds;
     if (!t->focused) return KT_TEXTINPUT_IGNORED;
     if (msg->type == KT_MSG_PASTE)
-        return kt_textinput_insert(t, msg->u.paste.bytes, msg->u.paste.length) ? changed(t) : KT_TEXTINPUT_HANDLED;
+        return kt_textinput_insert(t, msg->u.paste.bytes, msg->u.paste.length) ? KT_TEXTINPUT_CHANGED : KT_TEXTINPUT_HANDLED;
     if (kt_ui_click(msg, t->area, &x, &y)) return click(t, x);
     action = kt_ui_action(t->keys, KT_TEXTINPUT_ACTIONS, &t->chord, kt_textinput_scope(t), msg, &consumed);
     if (action >= 0) return perform(t, action);

@@ -15,7 +15,7 @@
 
 /* ---- teas ----------------------------------------------------------------- */
 
-struct tea { char name[32]; int degrees, seconds; kt_color color; const char *notes; };
+struct tea { char name[24 * 4 + 1]; int degrees, seconds; kt_color color; const char *notes; };
 #define TEAS_MAX 24
 static const struct tea stock[] = {
     {"Sencha", 75, 90, KT_HEX(0x8FBF5A), "Grassy and bright. Hotter water makes it bitter."},
@@ -142,7 +142,7 @@ static void simmer(struct model *m, struct kt_cmds *cmds) {
         m->steeped += seconds * m->speed;
         m->water -= seconds * m->speed * 0.03;
         if (m->steeped >= tea->seconds) {
-            char text[64];
+            char text[KT_TOAST_TEXT];
             snprintf(text, sizeof(text), "Your %s is ready", tea->name);
             kt_toasts_push(&m->toasts, cmds, KT_TOAST_SUCCESS, text);
             m->steeped = tea->seconds;
@@ -199,7 +199,9 @@ static bool input(struct model *m, const struct kt_msg *msg, struct kt_cmds *cmd
     if (dialog != KT_MODALS_IGNORED) return true;
     if (kt_toasts_update(&m->toasts, msg, cmds) != KT_TOASTS_IGNORED) return true;
     switch (kt_list_update(&m->list, msg, cmds)) {
-    case KT_LIST_CHOSEN: brew(m, cmds); return true;
+    case KT_LIST_CHOSEN:
+        if (!working(m)) brew(m, cmds);
+        return true;
     case KT_LIST_IGNORED: break;
     default: return true;
     }

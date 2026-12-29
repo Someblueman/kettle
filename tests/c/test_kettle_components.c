@@ -339,6 +339,12 @@ static void list_filter(void) {
     /* Filtering: characters go to the filter, matches are ranked and
      * highlighted, headers drop out. */
     kt_list_filter_storage(&list, matches, 16);
+    CHECK(kt_list_select(&list, 6));
+    kt_list_set_filter(&list, "run");
+    CHECK(kt_list_index(&list) == 6);
+    kt_list_set_filter(&list, "");
+    CHECK(kt_list_index(&list) == 6);
+    CHECK(kt_list_select(&list, 1));
     CHECK(kt_list_update(&list, &slash, NULL) == KT_LIST_HANDLED && list.filtering);
     {
         struct kt_msg r = key('r', 0), u = key('u', 0), n = key('n', 0), j = key('j', 0), back = key(KT_KEY_BACKSPACE, 0);
@@ -739,6 +745,9 @@ static void form_view(void) {
     CHECK(kt_form_height(&form, 50) == 3 + 1 + 2 + 1 + 2 + 4);
     kt_form_place(&form, (struct kt_rect){0, 0, 50, 13});
     CHECK(name_input.focused && name_input.area.y == 3 && name_input.area.x == 3 && name_input.area.width == 44);
+    kt_textinput_set(&name_input, "");
+    CHECK(!name_input.valid);
+    CHECK(kt_textinput_insert(&name_input, "fix", 3) && name_input.valid);
     kt_textinput_set(&name_input, "fix-login-redirect");
     blank(52, 14, true);
     kt_form_view(&form, &canvas, form.area);

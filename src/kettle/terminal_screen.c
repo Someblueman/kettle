@@ -1,4 +1,5 @@
 #include "terminal_internal.h"
+#include "output_internal.h"
 #include <string.h>
 
 struct kt_screen *kt_term_screen(struct kt_terminal_model *t) {
@@ -85,7 +86,7 @@ static bool join_glyph(struct kt_terminal_model *t, struct kt_screen *s, uint32_
     enum kt_join join = kt_cell_join(base, cp);
     if (join == KT_JOIN_NONE) return false;
     if (join == KT_JOIN_DROP) return true;
-    if (base->combining_count < KT_COMBINING_MAX) base->combining[base->combining_count++] = cp;
+    kt_store_join(base, cp);
     if (join == KT_JOIN_WIDEN && !s->wrap_pending && x + 1 < c->width && x + 1 == s->x) {
         struct kt_cell *next = base + 1;
         if (next->width == 2 && x + 2 < c->width) next[1] = kt_term_blank(t);

@@ -16,7 +16,7 @@
  * running there asked for that. */
 static void demo_paste(struct demo *d, const char *bytes, size_t length) {
     char *whole;
-    if (!d->model || d->workspace.focus != 3) return;
+    if (!d->model || d->workspace.focus != 3 || d->scrolling) return;
     d->notice[0] = '\0';
     if (!d->model->bracketed_paste) { demo_send(d, bytes, length); return; }
     /* In one piece: a start without its end would leave the shell pasting. */

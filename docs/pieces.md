@@ -258,6 +258,7 @@ static bool update(void *model, const struct kt_msg *msg, struct kt_cmds *cmds) 
     if (msg->u.event.key == 'd') {
         struct kt_modal modal;
         kt_confirm_init(&m->confirm, "Delete photos", "Delete 214 photos? This cannot be undone.", "Delete", "Keep", true);
+        m->confirm.keyed = true;  /* Require an explicit answer for deletion. */
         modal = kt_confirm_modal(&m->confirm, DELETE, 44);
         kt_modals_push(&m->modals, &modal);
     }
@@ -789,7 +790,7 @@ static void view(const void *model, struct kt_frame *frame) {
     struct kt_canvas *canvas = kt_frame_canvas(frame), inside;
     struct kt_rect all = {0, 0, kt_frame_columns(frame), kt_frame_rows(frame)};
     kt_panel(canvas, all, "A shell in a panel");
-    kt_canvas_view(&inside, canvas, kt_box_inner(all, &kt_border_light));
+    if (!kt_canvas_view(&inside, canvas, kt_box_inner(all, &kt_border_light))) return;
     kt_term_draw(&m->screen, &inside, 0, true);
 }
 

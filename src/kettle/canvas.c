@@ -126,8 +126,9 @@ static struct kt_cell *join_base(struct kt_canvas *c, struct kt_rect r, int x) {
 static int join_scalar(struct kt_canvas *c, struct kt_rect r, int x, struct kt_cell *base, uint32_t cp, bool widen) {
     struct kt_cell *next;
     if (!c->unicode) return 0;
-    if (base->combining_count < KT_COMBINING_MAX) base->combining[base->combining_count++] = cp;
-    if (!widen || x >= c->width || x >= r.x + r.width) return 0;
+    if (widen && (x >= c->width || x >= (int64_t)r.x + r.width)) return -1;
+    kt_store_join(base, cp);
+    if (!widen) return 0;
     erase_partner(c, x, r.y);
     next = &c->cells[(size_t)r.y * (size_t)c->stride + (size_t)x];
     *next = *base; next->width = 0; next->glyph = ' '; next->combining_count = 0;

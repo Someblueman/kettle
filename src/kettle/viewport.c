@@ -178,10 +178,14 @@ static void go(struct kt_viewport *v, struct spot s) {
 
 static struct spot down(const struct kt_viewport *v, struct spot s, long rows) {
     size_t count = line_count(v);
-    for (; rows > 0; rows--) {
-        if (s.row + 1 < rows_here(v, s.line)) s.row++;
-        else if (s.line + 1 < count) { s.line++; s.row = 0; }
-        else break;
+    while (rows > 0 && s.line < count) {
+        int last = rows_here(v, s.line) - 1;
+        if (s.row > last) s.row = last;
+        if (rows <= last - s.row) { s.row += (int)rows; break; }
+        if (s.line + 1 == count) { s.row = last; break; }
+        rows -= last - s.row + 1;
+        s.line++;
+        s.row = 0;
     }
     return s;
 }

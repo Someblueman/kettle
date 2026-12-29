@@ -30,7 +30,7 @@ static void walk_cell(struct walk *w, uint32_t cp, int width) {
 static void walk_join(struct walk *w, uint32_t cp, bool widen) {
     struct kt_cell *base = &w->previous;
     if (!w->unicode) return;
-    if (base->combining_count < KT_COMBINING_MAX) base->combining[base->combining_count++] = cp;
+    kt_store_join(base, cp);
     if (widen && base->width == 1) { base->width = 2; w->width++; }
 }
 
@@ -57,7 +57,7 @@ size_t kt_next_scalar(const char *text, size_t remaining, uint32_t *cp) {
  * cluster: `bytes` of it, `width` columns wide. `total` is the whole width. */
 struct fit { size_t bytes; int width, total; };
 
-static struct fit measure_bytes(const char *text, size_t length, bool unicode, int limit) {
+static struct fit measure_bytes(const char *text, size_t length, bool unicode, int limit, bool need_total) {
     struct walk w;
     struct fit fit = {0, 0, 0};
     size_t at = 0;
@@ -69,6 +69,9 @@ static struct fit measure_bytes(const char *text, size_t length, bool unicode, i
         int before = w.width;
         /* The text up to a new cell is whole: it fits if it is short enough. */
         if (walk_scalar(&w, cp) && before <= limit) { fit.bytes = at; fit.width = before; }
+        /* Width can only grow. Fit callers need the last complete
+         * cluster, while alignment callers also need the full width. */
+        if (!need_total && w.width > limit) return fit;
         at += used;
     }
     if (w.width <= limit) { fit.bytes = length; fit.width = w.width; }
@@ -77,7 +80,7 @@ static struct fit measure_bytes(const char *text, size_t length, bool unicode, i
 }
 
 static struct fit measure(const char *text, bool unicode, int limit) {
-    return measure_bytes(text, text ? strlen(text) : 0, unicode, limit);
+    return measure_bytes(text, text ? strlen(text) : 0, unicode, limit, true);
 }
 
 int kt_text_width(const char *text) {
@@ -86,7 +89,7 @@ int kt_text_width(const char *text) {
 
 size_t kt_text_fit(const char *text, size_t length, int columns, int *width) {
     struct fit fit = {0, 0, 0};
-    if (text && length) fit = measure_bytes(text, length, true, columns < 0 ? 0 : columns);
+    if (text && length) fit = measure_bytes(text, length, true, columns < 0 ? 0 : columns, false);
     if (width) *width = fit.width;
     return fit.bytes;
 }

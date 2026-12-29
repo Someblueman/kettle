@@ -28,6 +28,11 @@ int main(void) {
     kt_test_advance(test, 500);
     CHECK(model.phase == HEATING && model.water > ROOM && model.water < 60);
     CHECK(has(kt_test_screen(test), "Heating") && has(kt_test_screen(test), "x stop") && !has(kt_test_screen(test), "enter brew"));
+    {
+        double water = model.water;
+        kt_test_type(test, "\033[<0;5;5M");  /* clicking Gyokuro cannot restart it */
+        CHECK(model.water == water && model.brewing == 1);
+    }
     kt_test_type(test, "j\r");                      /* looking at another tea does not start it */
     CHECK(model.brewing == 1);
     kt_test_advance(test, 5000);
