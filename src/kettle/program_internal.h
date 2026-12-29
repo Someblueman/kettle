@@ -97,7 +97,12 @@ struct kt_cmd {
         const struct kt_theme *theme;
     } u;
 };
-struct kt_cmds { struct kt_program *program; struct kt_cmd *items; size_t count, capacity; };
+struct kt_cmds {
+    struct kt_program *program;
+    struct kt_cmd *items;
+    size_t count, capacity;
+    size_t timers, watches;   /* reserved by this batch, not started yet */
+};
 
 /* Terminal state the runtime has put into effect; all zero is the terminal
  * as it was found. */
@@ -127,6 +132,7 @@ struct kt_program {
     /* Messages wait here between a wake-up and update. */
     struct kt_queued *queue;
     size_t queue_head, queue_count, queue_capacity;
+    size_t completions;       /* queue slots set aside for accepted spawns */
     void *held;
     /* Terminal input is decoded lazily, one message at a time. */
     struct kt_input decoder;

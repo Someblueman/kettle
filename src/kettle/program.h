@@ -47,7 +47,7 @@ struct kt_process_result {
     int status;             /* exit code, or 128 + signal                     */
     bool timed_out;         /* stopped because budget_ms passed               */
     bool cancelled;         /* stopped by kt_cmd_cancel or program exit       */
-    bool truncated;         /* output exceeded max_output and was cut         */
+    bool truncated;         /* output was cut by a limit or allocation failure         */
     bool failed;            /* could not start, or its output or status was lost */
     const char *output;     /* captured stdout, NUL-terminated                */
     size_t length;          /* bytes in output, excluding the terminator      */
@@ -58,6 +58,9 @@ struct kt_process_result {
  * pump below: until the next kt_program_next at the same level); copy what the
  * model keeps. `tag` is the caller's routing value from the command that
  * produced the message (0 for input and signals).
+ *
+ * KT_MSG_PASTE: truncated is true when the configured limit or available
+ * memory cut the paste short. Check it before acting on the bytes.
  *
  * KT_MSG_SIGNAL: an unhandled SIGINT, SIGTERM, SIGHUP or SIGQUIT quits with
  * the terminal restored. In raw mode the terminal's interrupt and quit keys
@@ -86,7 +89,9 @@ struct kt_msg {
 /* Commands are queued during init/update and performed after it returns.
  * Queuing several is a batch: they run independently. To sequence work, issue
  * the next command when the previous one's message arrives.
- * Functions that return an id return 0 when the command could not be queued. */
+ * Functions that return an id return 0 when the command could not be queued.
+ * If a command or message cannot be stored, the program stops with status -1.
+ * A successful spawn request reserves space for its eventual result. */
 
 /* Stop the loop after this update; kt_program_run returns `status`. */
 void kt_cmd_quit(struct kt_cmds *cmds, int status);
@@ -171,8 +176,8 @@ void kt_cmd_theme(struct kt_cmds *cmds, const struct kt_theme *theme);
 enum kt_mouse_mode { KT_MOUSE_OFF, KT_MOUSE_BUTTONS, KT_MOUSE_DRAG, KT_MOUSE_ALL };
 
 /* The frame is cleared to KT_BASE before view runs. Terminal state set here is
- * declarative: the runtime compares it with the previous frame and emits only
- * the changes, and restores everything on exit. */
+ * declarative. The runtime compares frames and writes changed runs, which
+ * may include short gaps. It restores the terminal on normal exit. */
 struct kt_canvas *kt_frame_canvas(struct kt_frame *frame);
 int  kt_frame_columns(const struct kt_frame *frame);
 int  kt_frame_rows(const struct kt_frame *frame);
@@ -234,7 +239,7 @@ struct kt_options {
      * given up is dropped, and so is the rest of it if it still arrives. An
      * open bracketed paste is never given up. */
     int sequence_ms;
-    size_t paste_limit;             /* 0 = 1 MiB; longer pastes are truncated     */
+    size_t paste_limit;             /* 0 = 1 MiB. Check u.paste.truncated.        */
     int max_columns, max_rows;      /* 0 = 512 x 256; larger terminals are clipped */
     struct kt_allocator allocator;
 };
@@ -244,9 +249,9 @@ struct kt_options {
 struct kt_program *kt_program_new(const struct kt_app *app, void *model, const struct kt_options *options);
 /* Runs until kt_cmd_quit or an unhandled signal. Returns the quit status, or
  * -1 when the terminal could not be set up or failed while running (a write
- * error, the input closing, memory running out). The terminal is restored on
- * every return path, at exit() and from a fatal-signal handler. One program
- * runs at a time per process. */
+ * error, the input closing, memory running out). The runtime restores the
+ * terminal on return and at exit(). Restoration on handled fatal signals is
+ * best effort. Only one program may run at a time per process. */
 int kt_program_run(struct kt_program *program);
 void kt_program_free(struct kt_program *program);
 
@@ -270,7 +275,7 @@ bool kt_program_next(struct kt_program *program, struct kt_msg *msg, int timeout
 /* Calls update for one message, then performs the commands it queued. Returns
  * false once the program should stop; kt_program_status gives the status. */
 bool kt_program_dispatch(struct kt_program *program, const struct kt_msg *msg);
-/* Calls view and writes the changed cells as one write, now, ignoring the frame cap. */
+/* Calls view and writes changed runs immediately, ignoring the frame cap. */
 bool kt_program_render(struct kt_program *program);
 int  kt_program_status(const struct kt_program *program);
 /* Restores the terminal, stops and reports remaining children, releases
