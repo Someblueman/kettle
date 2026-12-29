@@ -76,6 +76,19 @@ static void compact(void) {
     kt_test_free(test);
 }
 
+static void monochrome(void) {
+    static struct model model;
+    struct kt_options options = {.profile = KT_PROFILE_NONE};
+    struct kt_test *test;
+    start(&model, true);
+    test = kt_test_new(&brew_app, &model, 80, 24, &options);
+    if (!test) exit(1);
+    /* Negative space outlines the two eyes in the compact silhouette. */
+    CHECK(kt_test_contains(test, "█▀███▀█"));
+    CHECK(kt_test_contains(test, "██████"));
+    kt_test_free(test);
+}
+
 static void capacity(void) {
     static struct model model;
     struct kt_test *test;
@@ -102,6 +115,7 @@ int main(void) {
     struct kt_options options = {.theme = &copper, .escape_ms = 10};
     struct kt_test *test;
     compact();
+    monochrome();
     capacity();
     start(&model, true);
     test = kt_test_new(&brew_app, &model, 100, 30, &options);

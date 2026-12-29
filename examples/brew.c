@@ -261,13 +261,23 @@ static bool update(void *model, const struct kt_msg *msg, struct kt_cmds *cmds) 
 
 /* ---- pixels: two to a cell, drawn as half blocks -------------------------- */
 
-struct pixels { struct kt_canvas *canvas; int x, y, width, rows; };
+struct pixels { struct kt_canvas *canvas; int x, y, width, rows; bool plain; };
+#define FACE_INK KT_HEX(0x2A120B)
 
 static void pixel(const struct pixels *p, int x, int y, kt_color color) {
     int column = p->x + x, row = p->y + y / 2;
     const struct kt_cell *cell;
     if (x < 0 || y < 0 || x >= p->width || y >= p->rows * 2 || column >= p->canvas->width || row >= p->canvas->height) return;
     cell = &p->canvas->cells[(size_t)row * (size_t)p->canvas->stride + (size_t)column];
+    if (p->plain) {
+        /* With no background colours, use solid blocks and leave the eyes
+         * and smile open so they are visible in the terminal's own ink. */
+        uint32_t half = y % 2 ? 0x2584 : 0x2580;
+        if (color == FACE_INK || cell->glyph == 0x2588) return;
+        if (cell->glyph == (y % 2 ? 0x2580U : 0x2584U)) half = 0x2588;
+        kt_put(p->canvas, column, row, half, KT_BASE);
+        return;
+    }
     if (y % 2 == 0) {
         /* The upper half: the lower one keeps its colour when it has one. */
         if (cell->glyph == 0x2584) kt_put(p->canvas, column, row, 0x2580, KT_STYLE(color, kt_cell_style(cell).fg, 0));
@@ -321,7 +331,7 @@ static kt_color metal(double x, double y, enum part part) {
 static kt_color face(double x, double y, const struct model *m, kt_color under) {
     double side = x < 0 ? -x : x;
     bool blink = m->motion.elapsed_ms % 2600 > 2440, happy = m->phase == READY;
-    const kt_color dark = KT_HEX(0x2A120B);
+    const kt_color dark = FACE_INK;
     if (happy && side > 2.4 && side < 5.6) {
         if (side > 3.4 && side < 4.6 ? y > 10 && y < 11 : y > 9 && y < 10) return dark;
     } else if (side > 3.4 && side < 5.6 && y > (blink ? 9 : 8) && y < (blink ? 10 : 11)) {
@@ -367,8 +377,8 @@ static void draw_steam(const struct pixels *p, int middle, int bottom, int step,
     }
 }
 
-static void draw_kettle(struct kt_canvas *canvas, struct kt_rect area, const struct model *m) {
-    struct pixels p = {canvas, area.x, area.y, area.width, area.height};
+static void draw_kettle(struct kt_canvas *canvas, struct kt_rect area, const struct model *m, bool plain) {
+    struct pixels p = {canvas, area.x, area.y, area.width, area.height, plain};
     /* Sample the same kettle at half resolution on a compact screen. */
     int step = area.width < KETTLE_WIDTH || area.height < 16 ? 2 : 1;
     int middle = area.width / 2 - (step == 1 ? 2 : 0), bottom = area.height * 2 - 7, x, y;
@@ -383,6 +393,8 @@ static void draw_kettle(struct kt_canvas *canvas, struct kt_rect area, const str
             if (!part) continue;
             color = metal(x, y + 0.5, part);
             if (part == BODY) color = face(x, y + 0.5, m, color);
+            /* Keep the corners of the smile between compact samples. */
+            if (step == 2 && y == 7 && (x == -2 || x == 2)) color = FACE_INK;
             pixel(&p, middle + x / step, bottom - y / step - hop, color);
         }
 }
@@ -392,13 +404,13 @@ static void draw_kettle(struct kt_canvas *canvas, struct kt_rect area, const str
 /* Figures three pixels wide and five high, one bit a pixel. */
 static void draw_figure(struct kt_canvas *canvas, struct kt_rect area, const char *text, kt_color color) {
     static const unsigned figures[] = {0x7B6F, 0x2C97, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7252, 0x7BEF, 0x7BCF};
-    struct pixels p = {canvas, area.x, area.y, area.width, area.height};
     int at = 0, x, y;
     for (; *text; text++) {
         unsigned bits = *text == ':' ? 0x0410 : figures[*text - '0'];
-        for (y = 0; y < 10; y++)
-            for (x = 0; x < 6; x++)
-                if (bits >> (14 - (y / 2 * 3 + x / 2)) & 1U) pixel(&p, at + x, y, color);
+        for (y = 0; y < 5 && y < area.height; y++)
+            for (x = 0; x < 6 && at + x < area.width; x++)
+                if (bits >> (14 - (y * 3 + x / 2)) & 1U)
+                    kt_put(canvas, area.x + at + x, area.y + y, 0x2588, KT_INK(color, 0));
         at += *text == ':' ? 6 : 8;
     }
 }
@@ -436,11 +448,13 @@ static void draw_numbers(struct kt_canvas *canvas, struct kt_rect area, const st
     kt_progress_view(&steeping, canvas, (struct kt_rect){area.x, area.y + 8, area.width, 1});
 }
 
-static void draw_tea(struct kt_canvas *canvas, struct kt_rect area, const struct tea *tea, const struct model *m) {
+static void draw_tea(struct kt_frame *frame, struct kt_rect area, const struct tea *tea, const struct model *m) {
+    struct kt_canvas *canvas = kt_frame_canvas(frame);
     int margin = area.width < KETTLE_WIDTH ? 1 : 3;
     int width = area.width - 2 * margin, lines = kt_paragraph_height(tea->notes, width);
     int name_y = area.y + area.height - lines - 1;
-    draw_kettle(canvas, (struct kt_rect){area.x, area.y, area.width, name_y - area.y - 1}, m);
+    draw_kettle(canvas, (struct kt_rect){area.x, area.y, area.width, name_y - area.y - 1}, m,
+                kt_frame_profile(frame) == KT_PROFILE_NONE);
     (void)kt_text_aligned(canvas, (struct kt_rect){area.x + margin, name_y, width, 1},
                           tea->name, KT_ALIGN_LEFT, KT_INK(tea->color, KT_BOLD));
     (void)kt_paragraph(canvas, (struct kt_rect){area.x + margin, name_y + 1, width, lines},
@@ -468,7 +482,7 @@ static void view(const void *model, struct kt_frame *frame) {
     (void)kt_text_aligned(canvas, (struct kt_rect){0, 0, width - 2, 1}, themes[m->theme]->name, KT_ALIGN_RIGHT, KT_INK(KT_COLOR_MUTED, 0));
     heading(canvas, (struct kt_rect){1, 2, 21, 1}, "Teas");
     kt_list_view(&m->list, canvas, m->list.area);
-    draw_tea(canvas, middle, tea, m);
+    draw_tea(frame, middle, tea, m);
     draw_numbers(canvas, (struct kt_rect){width - 29, 2, 28, rows - 4}, m);
     (void)kt_help_view(&m->help, canvas, (struct kt_rect){2, rows - 1, width - 4, 1});
     kt_toasts_view(&m->toasts, canvas, m->toasts.area);
