@@ -53,6 +53,11 @@ int kt_ui_marked(struct kt_canvas *canvas, struct kt_rect area, const char *text
 void kt_ui_scrollbar(struct kt_canvas *canvas, struct kt_rect column, size_t total, size_t first, size_t shown,
                      struct kt_style track, struct kt_style thumb);
 
+/* Insert a normalized paste into caller storage. Returns the byte count
+ * added. SIZE_MAX allows as many scalars as fit. */
+size_t kt_ui_insert(char *text, size_t length, size_t capacity, size_t cursor, const char *bytes,
+                    size_t count, size_t remaining, bool multiline);
+
 /* Positions in text being edited: byte offsets on scalar boundaries. The one
  * before and the one after, the start of the word to the left and the end of
  * the one to the right, and the columns between two. */

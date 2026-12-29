@@ -150,27 +150,42 @@ int kt_text_aligned(struct kt_canvas *c, struct kt_rect r, const char *text, enu
     return used;
 }
 
-static int spans_width(const struct kt_canvas *c, const struct kt_span *spans, size_t count) {
-    int width = 0;
+static size_t span_length(const struct kt_span *spans, const size_t *lengths, size_t i) {
+    if (!spans[i].text) return 0;
+    return lengths ? lengths[i] : strlen(spans[i].text);
+}
+
+static bool spans_fit(const struct kt_span *spans, const size_t *lengths, size_t count, bool unicode, int room) {
     size_t i;
-    for (i = 0; i < count; i++) width += measure(spans[i].text, c->unicode, 0).total;
-    return width;
+    for (i = 0; i < count; i++) {
+        size_t n = span_length(spans, lengths, i);
+        struct fit fit = measure_bytes(spans[i].text, n, unicode, room, false);
+        if (fit.bytes < n) return false;
+        room -= fit.width;
+    }
+    return true;
 }
 
 int kt_spans(struct kt_canvas *c, struct kt_rect r, const struct kt_span *spans, size_t count) {
+    return kt_spans_bytes(c, r, spans, NULL, count);
+}
+
+int kt_spans_bytes(struct kt_canvas *c, struct kt_rect r, const struct kt_span *spans, const size_t *lengths,
+                   size_t count) {
     struct kt_rect row = kt_visible_row(c, r);
     int x = row.x, end = row.x + row.width;
     bool cut;
     size_t i;
     if (!spans || !count || row.width < 1) return 0;
-    cut = spans_width(c, spans, count) > row.width;
+    cut = !spans_fit(spans, lengths, count, c->unicode, row.width);
     /* When the line is cut, the runs share what the ellipsis leaves. */
     if (cut) end -= ellipsis_width(c) < row.width ? ellipsis_width(c) : row.width;
     for (i = 0; i < count; i++) {
         const char *text = spans[i].text ? spans[i].text : "";
-        struct fit fit = measure(text, c->unicode, end - x);
+        size_t n = span_length(spans, lengths, i);
+        struct fit fit = measure_bytes(text, n, c->unicode, end - x, false);
         x = draw_bytes(c, row, x, text, fit.bytes, spans[i].style);
-        if (fit.total <= fit.width) continue;
+        if (fit.bytes == n) continue;
         x = draw_ellipsis(c, row, x, row.x + row.width - x, spans[i].style);
         break;
     }

@@ -1,5 +1,6 @@
 #include "component_internal.h"
 #include "output_internal.h"
+#include <limits.h>
 #include <string.h>
 
 /* Read-only text that scrolls. A place in it is a line and, when lines
@@ -9,7 +10,6 @@
 #define SCROLL KT_VIEWPORT_SCOPE_SCROLL
 #define MOVE "Scroll"
 #define SIDEWAYS_STEP 8
-#define MAX_ROWS 4096
 
 static const struct kt_binding viewport_keys[KT_VIEWPORT_ACTIONS] = {
     KT_UI_ROW(KT_VIEWPORT_UP, "viewport.up", "scroll", SCROLL, MOVE, 2, 2, KT_UI_CHORD(KT_KEY_UP, 0),
@@ -36,7 +36,7 @@ static const struct kt_binding viewport_keys[KT_VIEWPORT_ACTIONS] = {
 
 /* ---- lines -------------------------------------------------------------- */
 
-struct line { struct kt_span spans[KT_VIEWPORT_SPANS]; size_t count; };
+struct line { struct kt_span spans[KT_VIEWPORT_SPANS]; size_t length[KT_VIEWPORT_SPANS], count; };
 struct pos { size_t span, byte; };
 
 static void load(const struct kt_viewport *v, size_t index, struct line *l) {
@@ -45,8 +45,10 @@ static void load(const struct kt_viewport *v, size_t index, struct line *l) {
     if (v->source || !v->line || index >= v->count) return;
     l->count = v->line(v->context, index, l->spans, KT_VIEWPORT_SPANS);
     if (l->count > KT_VIEWPORT_SPANS) l->count = KT_VIEWPORT_SPANS;
-    for (i = 0; i < l->count; i++)
+    for (i = 0; i < l->count; i++) {
         if (!l->spans[i].text) l->spans[i].text = "";
+        l->length[i] = strlen(l->spans[i].text);
+    }
 }
 
 static bool before(struct pos a, struct pos b) { return a.span < b.span || (a.span == b.span && a.byte < b.byte); }
@@ -70,7 +72,7 @@ static struct pos one_scalar(const struct line *l, struct pos p) {
     p = settle(l, p);
     if (p.span >= l->count) return p;
     text = l->spans[p.span].text + p.byte;
-    p.byte += kt_next_scalar(text, strlen(text), &cp);
+    p.byte += kt_next_scalar(text, l->length[p.span] - p.byte, &cp);
     return settle(l, p);
 }
 
@@ -87,7 +89,7 @@ static bool fill(const struct line *l, struct pos *p, int room, struct pos *blan
     int used = 0;
     while (p->span < l->count) {
         const char *text = l->spans[p->span].text + p->byte;
-        size_t length = strlen(text), fit;
+        size_t length = l->length[p->span] - p->byte, fit;
         int width;
         fit = kt_text_fit(text, length, room - used, &width);
         if (blank) note_blank(text, fit, *p, blank);
@@ -122,7 +124,7 @@ int kt_viewport_line_rows(const struct kt_viewport *v, size_t index, int width) 
     if (!v->wrap || v->source || width < 1) return 1;
     load(v, index, &l);
     p = settle(&l, p);
-    while (p.span < l.count && rows < MAX_ROWS) {
+    while (p.span < l.count && rows < INT_MAX) {
         (void)row_end(&l, p, width, &next);
         p = next;
         rows++;
@@ -152,7 +154,7 @@ static struct spot end_spot(const struct kt_viewport *v, struct kt_rect area) {
     int used = 0, width = text_width(v, area);
     while (line > 0 && used < area.height) {
         int rows = kt_viewport_line_rows(v, line - 1, width);
-        if (used + rows > area.height) {
+        if (rows > area.height - used) {
             s.line = line - 1;
             s.row = rows - (area.height - used);
             return s;
@@ -168,8 +170,7 @@ static struct spot current(const struct kt_viewport *v) {
     return (struct spot){v->top, v->top_row};
 }
 
-static void go(struct kt_viewport *v, struct spot s) {
-    struct spot end = end_spot(v, v->area);
+static void go(struct kt_viewport *v, struct spot s, struct spot end) {
     if (compare(s, end) > 0) s = end;
     v->top = s.line;
     v->top_row = s.row;
@@ -191,26 +192,32 @@ static struct spot down(const struct kt_viewport *v, struct spot s, long rows) {
 }
 
 static struct spot up(const struct kt_viewport *v, struct spot s, long rows) {
-    for (; rows > 0; rows--) {
-        if (s.row > 0) s.row--;
-        else if (s.line > 0) { s.line--; s.row = rows_here(v, s.line) - 1; }
-        else break;
+    /* Keep the delta negative so LONG_MIN also scrolls to the top. */
+    while (rows < 0) {
+        if (rows >= -s.row) { s.row += (int)rows; break; }
+        if (!s.line) { s.row = 0; break; }
+        rows += s.row + 1;
+        s.row = rows_here(v, --s.line) - 1;
     }
     return s;
 }
 
 void kt_viewport_scroll(struct kt_viewport *v, long rows) {
     struct spot s = current(v), end = end_spot(v, v->area);
-    if (rows > 0 && compare(s, end) >= 0) { go(v, end); return; }
-    go(v, rows < 0 ? up(v, s, -rows) : down(v, s, rows));
+    if (rows < 0) s = up(v, s, rows);
+    else if (rows > 0 && compare(s, end) < 0) s = down(v, s, rows);
+    go(v, s, end);
 }
 
 void kt_viewport_top(struct kt_viewport *v) {
     struct spot s = {0, 0};
-    go(v, s);
+    go(v, s, end_spot(v, v->area));
 }
 
-void kt_viewport_bottom(struct kt_viewport *v) { go(v, end_spot(v, v->area)); }
+void kt_viewport_bottom(struct kt_viewport *v) {
+    struct spot end = end_spot(v, v->area);
+    go(v, end, end);
+}
 
 bool kt_viewport_at_bottom(const struct kt_viewport *v) { return compare(current(v), end_spot(v, v->area)) >= 0; }
 
@@ -311,7 +318,7 @@ void kt_viewport_set_count(struct kt_viewport *v, size_t count) {
     v->count = count;
     if (v->top >= line_count(v)) { v->top = line_count(v) ? line_count(v) - 1 : 0; v->top_row = 0; }
     if (stay) kt_viewport_bottom(v);
-    else go(v, current(v));
+    else go(v, current(v), end_spot(v, v->area));
 }
 
 void kt_viewport_place(struct kt_viewport *v, struct kt_rect area) {
@@ -319,36 +326,26 @@ void kt_viewport_place(struct kt_viewport *v, struct kt_rect area) {
     v->area = area;
     if (v->top_row >= rows_here(v, v->top)) v->top_row = rows_here(v, v->top) - 1;
     if (stay) kt_viewport_bottom(v);
-    else go(v, current(v));
+    else go(v, current(v), end_spot(v, v->area));
 }
 
 /* ---- view --------------------------------------------------------------- */
 
-/* Copies the runs between two places into terminated pieces. */
-struct pieces { char text[2048]; struct kt_span spans[KT_VIEWPORT_SPANS]; size_t count, used; };
-
-static void piece(struct pieces *out, const struct kt_span *span, size_t from, size_t to) {
-    size_t n = to > from ? to - from : 0;
-    if (!n || out->count == KT_VIEWPORT_SPANS || out->used + 1 >= sizeof(out->text)) return;
-    if (out->used + n + 1 > sizeof(out->text)) n = sizeof(out->text) - out->used - 1;
-    memcpy(out->text + out->used, span->text + from, n);
-    out->text[out->used + n] = '\0';
-    out->spans[out->count].text = out->text + out->used;
-    out->spans[out->count++].style = span->style;
-    out->used += n + 1;
-}
-
+/* Borrow slices of the caller's runs. A fixed byte buffer can cut a
+ * UTF-8 scalar or discard the end of a wide row. */
 static void draw_between(struct kt_canvas *canvas, struct kt_rect row, const struct line *l, struct pos from,
                          struct pos to) {
-    struct pieces out;
-    size_t i;
-    out.count = out.used = 0;
+    struct kt_span spans[KT_VIEWPORT_SPANS];
+    size_t lengths[KT_VIEWPORT_SPANS], count = 0, i;
     for (i = from.span; i < l->count && (i < to.span || (i == to.span && to.byte > 0)); i++) {
         size_t start = i == from.span ? from.byte : 0;
-        size_t end = i == to.span ? to.byte : strlen(l->spans[i].text);
-        piece(&out, &l->spans[i], start, end);
+        size_t end = i == to.span ? to.byte : l->length[i];
+        if (start >= end) continue;
+        spans[count] = l->spans[i];
+        spans[count].text += start;
+        lengths[count++] = end - start;
     }
-    if (out.count) (void)kt_spans(canvas, row, out.spans, out.count);
+    (void)kt_spans_bytes(canvas, row, spans, lengths, count);
 }
 
 /* One line from `first_row`, wrapped, into rows from `y`; returns rows drawn. */

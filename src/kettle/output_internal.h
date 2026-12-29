@@ -16,6 +16,9 @@ static inline void kt_store_join(struct kt_cell *base, uint32_t cp) {
 struct kt_rect kt_visible_row(const struct kt_canvas *c, struct kt_rect r);
 /* Copies a pre-clipped row, blanking split wide characters at either edge. */
 void kt_copy_cells(struct kt_canvas *c, int x, int y, const struct kt_cell *from, int count);
+/* Like kt_spans, with optional byte lengths for borrowed UTF-8 slices. */
+int kt_spans_bytes(struct kt_canvas *c, struct kt_rect r, const struct kt_span *spans, const size_t *lengths,
+                   size_t count);
 /* Decodes one scalar and returns the bytes it took; an invalid byte is '?'. */
 size_t kt_next_scalar(const char *text, size_t remaining, uint32_t *cp);
 
