@@ -15,7 +15,8 @@
 
 /* ---- teas ----------------------------------------------------------------- */
 
-struct tea { char name[24 * 4 + 1]; int degrees, seconds; kt_color color; const char *notes; };
+#define NAME_LIMIT 24
+struct tea { char name[NAME_LIMIT * 4 + 1]; int degrees, seconds; kt_color color; const char *notes; };
 #define TEAS_MAX 24
 static const struct tea stock[] = {
     {"Sencha", 75, 90, KT_HEX(0x8FBF5A), "Grassy and bright. Hotter water makes it bitter."},
@@ -42,6 +43,8 @@ enum { ALWAYS = 1, WORKING = 2 };                   /* when a key is live       
 #define ROOM 20
 #define HISTORY 56
 #define KETTLE_WIDTH 46
+#define MIN_COLUMNS 74
+#define MIN_ROWS 24
 
 struct model {
     struct tea teas[TEAS_MAX];
@@ -50,6 +53,8 @@ struct model {
     double water, steeped, speed;                   /* degrees; seconds; factor  */
     double history[HISTORY];
     size_t readings, ticks, every;                  /* every so many ticks       */
+    uint64_t last_tick, steep_start;                /* monotonic milliseconds    */
+    bool too_small;
     struct kt_motion motion;
     struct kt_list list;
     struct kt_help help;
@@ -115,6 +120,7 @@ static void brew(struct model *m, struct kt_cmds *cmds) {
     m->steeped = 0;
     m->readings = m->ticks = 0;
     m->every = 1;
+    m->last_tick = kt_cmd_now(cmds);
     enter(m, HEATING, cmds);
 }
 
@@ -137,10 +143,13 @@ static void simmer(struct model *m, struct kt_cmds *cmds) {
     double seconds = m->motion.interval_ms / 1000.0;
     if (m->phase == HEATING) {
         m->water += seconds * (4 + (tea->degrees + 12 - m->water) * 0.32);
-        if (m->water >= tea->degrees) { m->water = tea->degrees; enter(m, STEEPING, cmds); }
+        if (m->water >= tea->degrees) {
+            m->water = tea->degrees;
+            m->steep_start = m->last_tick;
+            enter(m, STEEPING, cmds);
+        }
     } else if (m->phase == STEEPING) {
-        m->steeped += seconds * m->speed;
-        m->water -= seconds * m->speed * 0.03;
+        m->steeped = (m->last_tick - m->steep_start) * m->speed / 1000.0;
         if (m->steeped >= tea->seconds) {
             char text[KT_TOAST_TEXT];
             snprintf(text, sizeof(text), "Your %s is ready", tea->name);
@@ -148,6 +157,7 @@ static void simmer(struct model *m, struct kt_cmds *cmds) {
             m->steeped = tea->seconds;
             enter(m, READY, cmds);
         }
+        m->water = tea->degrees - m->steeped * 0.03;
     }
     read_water(m);
 }
@@ -157,6 +167,12 @@ static void open_modal(struct model *m, struct kt_modal modal) { (void)kt_modals
 static void perform(struct model *m, uint32_t action, struct kt_cmds *cmds) {
     switch (action) {
     case DO_NEW:
+        if (m->count >= TEAS_MAX) {
+            char text[64];
+            snprintf(text, sizeof(text), "Tea list full (%d teas)", TEAS_MAX);
+            kt_toasts_push(&m->toasts, cmds, KT_TOAST_WARNING, text);
+            break;
+        }
         kt_textinput_set(&m->name, "");
         kt_form_focus(&m->form, 0);
         open_modal(m, kt_form_modal(&m->form, OWN_TEA, 48));
@@ -171,8 +187,9 @@ static void perform(struct model *m, uint32_t action, struct kt_cmds *cmds) {
 }
 
 static void add_tea(struct model *m) {
-    struct tea *tea = &m->teas[m->count];
-    if (m->count == TEAS_MAX) return;
+    struct tea *tea;
+    if (m->count >= TEAS_MAX) return;
+    tea = &m->teas[m->count];
     snprintf(tea->name, sizeof(tea->name), "%s", kt_textinput_value(&m->name));
     tea->degrees = 70 + 10 * (int)m->fields[1].choice;
     tea->seconds = 60 * (1 + (int)m->fields[2].choice);
@@ -216,6 +233,8 @@ static bool input(struct model *m, const struct kt_msg *msg, struct kt_cmds *cmd
 }
 
 static void place(struct model *m, int columns, int rows) {
+    m->too_small = columns < MIN_COLUMNS || rows < MIN_ROWS;
+    if (m->too_small) return;
     kt_list_place(&m->list, (struct kt_rect){1, 3, 21, rows - 5});
     kt_toasts_place(&m->toasts, (struct kt_rect){0, 0, columns - 1, rows - 2});
     kt_modals_place(&m->modals, (struct kt_rect){0, 0, columns, rows});
@@ -225,8 +244,17 @@ static bool update(void *model, const struct kt_msg *msg, struct kt_cmds *cmds) 
     struct model *m = model;
     bool handled = true;
     if (msg->type == KT_MSG_RESIZE) place(m, msg->u.resize.columns, msg->u.resize.rows);
-    else if (kt_motion_update(&m->motion, msg)) simmer(m, cmds);
-    else handled = input(m, msg, cmds);
+    else if (kt_motion_update(&m->motion, msg)) {
+        uint64_t at = msg->u.timer.now_ms;
+        /* Advance the animation once. Catch the kettle up to the real clock
+         * in fixed steps, stopping at Ready even after a long pause. */
+        while (working(m) && at >= m->last_tick && at - m->last_tick >= m->motion.interval_ms) {
+            m->last_tick += m->motion.interval_ms;
+            simmer(m, cmds);
+        }
+    } else if (m->too_small && (msg->type == KT_MSG_KEY || msg->type == KT_MSG_MOUSE || msg->type == KT_MSG_PASTE)) {
+        if (msg->type == KT_MSG_KEY && kt_event_is(&msg->u.event, 'q', 0)) kt_cmd_quit(cmds, 0);
+    } else handled = input(m, msg, cmds);
     refresh_help(m);
     return handled;
 }
@@ -306,22 +334,22 @@ static kt_color face(double x, double y, const struct model *m, kt_color under) 
 
 static int flicker(int x, uint64_t frame) { return (int)((unsigned)(x * 7919 + (int)(frame * 104729U % 9973U)) % 5U); }
 
-static void draw_stove(const struct pixels *p, int middle, int bottom, const struct model *m) {
+static void draw_stove(const struct pixels *p, int middle, int bottom, int step, const struct model *m) {
     static const kt_color tones[] = {KT_HEX(0x5BA8E0), KT_HEX(0xFFD36B), KT_HEX(0xF79A3E), KT_HEX(0xE4572E)};
     uint64_t frame = m->motion.elapsed_ms / 160;
     int x, y;
-    for (x = -13; x <= 13; x++) pixel(p, middle + x, bottom + 5, KT_HEX(0x6B5A50));
+    for (x = -13 / step; x <= 13 / step; x++) pixel(p, middle + x, bottom + 5, KT_HEX(0x6B5A50));
     for (y = 1; y < 5; y++) {
-        pixel(p, middle - 11, bottom + y, KT_HEX(0x6B5A50));
-        pixel(p, middle + 11, bottom + y, KT_HEX(0x6B5A50));
+        pixel(p, middle - 11 / step, bottom + y, KT_HEX(0x6B5A50));
+        pixel(p, middle + 11 / step, bottom + y, KT_HEX(0x6B5A50));
     }
     if (m->phase != HEATING) return;
-    for (x = -10; x <= 10; x++)
+    for (x = -10 / step; x <= 10 / step; x++)
         for (y = 0; y < 1 + flicker(x, frame) && y < 4; y++) pixel(p, middle + x, bottom + 4 - y, tones[y]);
 }
 
 /* Puffs leave the spout, grow, drift and fade. */
-static void draw_steam(const struct pixels *p, int middle, int bottom, const struct model *m) {
+static void draw_steam(const struct pixels *p, int middle, int bottom, int step, const struct model *m) {
     double heat = (m->water - 45) / 55, clock = (double)m->motion.elapsed_ms / 3200.0;
     int puff, x, y;
     if (m->phase == IDLE || heat <= 0) return;
@@ -329,9 +357,9 @@ static void draw_steam(const struct pixels *p, int middle, int bottom, const str
         double age = clock + puff / 7.0, drift, radius, cx, cy;
         age -= (double)(long)age;
         drift = (puff % 2 ? 1 : -1) * 3.2 * age * (1 - age) * 4;
-        radius = 1.2 + 3.4 * age * (0.4 + heat);
-        cx = middle + 22 + drift - 5 * age;
-        cy = bottom - 18 - age * (8 + 20 * heat);
+        radius = (1.2 + 3.4 * age * (0.4 + heat)) / step;
+        cx = middle + (22 + drift - 5 * age) / step;
+        cy = bottom - (18 + age * (8 + 20 * heat)) / step;
         for (y = (int)(cy - radius); y <= (int)(cy + radius); y++)
             for (x = (int)(cx - radius); x <= (int)(cx + radius); x++)
                 if (square(x - cx) + square(y - cy) < radius * radius)
@@ -341,18 +369,21 @@ static void draw_steam(const struct pixels *p, int middle, int bottom, const str
 
 static void draw_kettle(struct kt_canvas *canvas, struct kt_rect area, const struct model *m) {
     struct pixels p = {canvas, area.x, area.y, area.width, area.height};
-    int middle = area.width / 2 - 2, bottom = area.height * 2 - 7, x, y;
+    /* Sample the same kettle at half resolution on a compact screen. */
+    int step = area.width < KETTLE_WIDTH || area.height < 16 ? 2 : 1;
+    int middle = area.width / 2 - (step == 1 ? 2 : 0), bottom = area.height * 2 - 7, x, y;
     int hop = m->phase == HEATING && m->water > 70 ? (int)(m->motion.elapsed_ms / 80 % 4 == 0) : 0;
-    draw_steam(&p, middle, bottom, m);
-    draw_stove(&p, middle, bottom, m);
-    for (y = 0; y < 26; y++)
-        for (x = -23; x <= 25; x++) {
+    if (step == 2 && area.height > 12) bottom -= area.height - 12;
+    draw_steam(&p, middle, bottom, step, m);
+    draw_stove(&p, middle, bottom, step, m);
+    for (y = step - 1; y < 26; y += step)
+        for (x = -22; x <= 22; x += step) {
             enum part part = part_at(x, y + 0.5);
             kt_color color;
             if (!part) continue;
             color = metal(x, y + 0.5, part);
             if (part == BODY) color = face(x, y + 0.5, m, color);
-            pixel(&p, middle + x, bottom - y - hop, color);
+            pixel(&p, middle + x / step, bottom - y / step - hop, color);
         }
 }
 
@@ -405,6 +436,17 @@ static void draw_numbers(struct kt_canvas *canvas, struct kt_rect area, const st
     kt_progress_view(&steeping, canvas, (struct kt_rect){area.x, area.y + 8, area.width, 1});
 }
 
+static void draw_tea(struct kt_canvas *canvas, struct kt_rect area, const struct tea *tea, const struct model *m) {
+    int margin = area.width < KETTLE_WIDTH ? 1 : 3;
+    int width = area.width - 2 * margin, lines = kt_paragraph_height(tea->notes, width);
+    int name_y = area.y + area.height - lines - 1;
+    draw_kettle(canvas, (struct kt_rect){area.x, area.y, area.width, name_y - area.y - 1}, m);
+    (void)kt_text_aligned(canvas, (struct kt_rect){area.x + margin, name_y, width, 1},
+                          tea->name, KT_ALIGN_LEFT, KT_INK(tea->color, KT_BOLD));
+    (void)kt_paragraph(canvas, (struct kt_rect){area.x + margin, name_y + 1, width, lines},
+                       tea->notes, KT_INK(KT_COLOR_MUTED, 0));
+}
+
 static void view(const void *model, struct kt_frame *frame) {
     const struct model *m = model;
     struct kt_canvas *canvas = kt_frame_canvas(frame);
@@ -412,8 +454,12 @@ static void view(const void *model, struct kt_frame *frame) {
     struct kt_rect all = {0, 0, width, rows}, top = {0, 0, width, 1}, middle = {23, 2, width - 23 - 30, rows - 4};
     const struct tea *tea = &m->teas[working(m) || m->phase == READY ? m->brewing : chosen(m)];
     kt_frame_title(frame, "brew");
-    if (width < 74 || rows < 24) {
-        kt_text(canvas, all, "brew needs 74 columns and 24 rows", KT_MUTED);
+    if (width < MIN_COLUMNS || rows < MIN_ROWS) {
+        char hint[64];
+        snprintf(hint, sizeof(hint), "brew needs %dx%d", MIN_COLUMNS, MIN_ROWS);
+        kt_text(canvas, top, width >= 27 ? "q quit  |  " : "q quit", KT_TITLE);
+        if (width >= 27) kt_text(canvas, (struct kt_rect){11, 0, width - 11, 1}, hint, KT_MUTED);
+        else if (rows > 1) kt_text(canvas, (struct kt_rect){0, 1, width, 1}, hint, KT_MUTED);
         return;
     }
     kt_fill(canvas, top, KT_STYLE(KT_COLOR_TEXT, KT_COLOR_RAISED, 0));
@@ -422,9 +468,7 @@ static void view(const void *model, struct kt_frame *frame) {
     (void)kt_text_aligned(canvas, (struct kt_rect){0, 0, width - 2, 1}, themes[m->theme]->name, KT_ALIGN_RIGHT, KT_INK(KT_COLOR_MUTED, 0));
     heading(canvas, (struct kt_rect){1, 2, 21, 1}, "Teas");
     kt_list_view(&m->list, canvas, m->list.area);
-    if (middle.width >= KETTLE_WIDTH) draw_kettle(canvas, (struct kt_rect){middle.x, middle.y, middle.width, middle.height - 4}, m);
-    kt_text(canvas, (struct kt_rect){middle.x + 3, rows - 5, middle.width - 6, 1}, tea->name, KT_INK(tea->color, KT_BOLD));
-    (void)kt_paragraph(canvas, (struct kt_rect){middle.x + 3, rows - 4, middle.width - 6, 2}, tea->notes, KT_INK(KT_COLOR_MUTED, 0));
+    draw_tea(canvas, middle, tea, m);
     draw_numbers(canvas, (struct kt_rect){width - 29, 2, 28, rows - 4}, m);
     (void)kt_help_view(&m->help, canvas, (struct kt_rect){2, rows - 1, width - 4, 1});
     kt_toasts_view(&m->toasts, canvas, m->toasts.area);
@@ -467,7 +511,7 @@ static void start(struct model *m, bool fast) {
     m->list.keys[KT_LIST_CHOOSE].priority = 9;
     kt_textinput_init(&m->name, NULL, 0);
     m->name.placeholder = "Lapsang souchong";
-    m->name.limit = 24;
+    m->name.limit = NAME_LIMIT;
     m->name.validate = needs_name;
     m->fields[0] = (struct kt_field){.kind = KT_FIELD_TEXT, .label = "Name", .input = &m->name};
     m->fields[1] = (struct kt_field){.kind = KT_FIELD_CHOICE, .label = "Water, \xc2\xb0""C", .options = degrees, .option_count = 4};

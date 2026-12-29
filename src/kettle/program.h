@@ -91,8 +91,13 @@ struct kt_msg {
 /* Stop the loop after this update; kt_program_run returns `status`. */
 void kt_cmd_quit(struct kt_cmds *cmds, int status);
 
-/* KT_MSG_TIMER after delay_ms; if interval_ms > 0, again every interval_ms
- * until cancelled. Timers use a monotonic clock and never fire early. */
+/* Monotonic milliseconds on the same clock as KT_MSG_TIMER's now_ms.
+ * The headless driver supplies its virtual clock here too. */
+uint64_t kt_cmd_now(const struct kt_cmds *cmds);
+
+/* KT_MSG_TIMER after delay_ms, then every interval_ms until cancelled if
+ * interval_ms > 0. Timers never fire early. Missed intervals coalesce into
+ * one message, so use now_ms for elapsed time instead of counting messages. */
 uint64_t kt_cmd_timer(struct kt_cmds *cmds, uint64_t tag, uint64_t delay_ms, uint64_t interval_ms);
 
 /* KT_MSG_FD whenever `fd` has any of `events` (poll(2) flags) or an error.

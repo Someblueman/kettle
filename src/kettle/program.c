@@ -224,6 +224,10 @@ void kt_cmd_quit(struct kt_cmds *cmds, int status) {
     if (cmd) cmd->u.status = status;
 }
 
+uint64_t kt_cmd_now(const struct kt_cmds *cmds) {
+    return cmds && cmds->program ? now(cmds->program) : 0;
+}
+
 uint64_t kt_cmd_timer(struct kt_cmds *cmds, uint64_t tag, uint64_t delay_ms, uint64_t interval_ms) {
     struct kt_cmd *cmd = command(cmds, KT_CMD_TIMER);
     if (!cmd) return 0;
