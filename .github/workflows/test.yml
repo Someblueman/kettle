@@ -20,7 +20,7 @@ jobs:
       CC: ${{ matrix.cc }}
       LC_ALL: ${{ matrix.os == 'macos-latest' && 'en_US.UTF-8' || 'C.UTF-8' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make -j4 CC="$CC" all core examples
       - run: make CC="$CC" check
       - run: make CC="$CC" bench
