@@ -23,10 +23,17 @@ jobs:
       - uses: actions/checkout@v4
       - run: make -j4 CC="$CC" all core examples
       - run: make CC="$CC" check
+      - run: make CC="$CC" bench
       - run: make CC="$CC" sanitize
       - name: Build the README's program against an installed copy
         run: |
           make CC="$CC" install PREFIX="$RUNNER_TEMP/kettle"
           awk '/^```c$/ {on = 1; next} /^```$/ {on = 0} on' README.md > "$RUNNER_TEMP/app.c"
-          "$CC" -std=c99 -Wall -Wextra -Werror -pedantic -I"$RUNNER_TEMP/kettle/include" \
-            "$RUNNER_TEMP/app.c" -L"$RUNNER_TEMP/kettle/lib" -lkettle -o "$RUNNER_TEMP/app"
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/kettle/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          pkg-config --modversion kettle
+          "$CC" -std=c99 -Wall -Wextra -Werror -pedantic "$RUNNER_TEMP/app.c" \
+            $(pkg-config --cflags --libs kettle) -o "$RUNNER_TEMP/app"
+          for header in "$RUNNER_TEMP/kettle/include/kettle/"*.h; do
+            printf '#include <kettle/%s>\n' "$(basename "$header")" |
+              "$CC" -std=c99 -Wall -Wextra -Werror -pedantic $(pkg-config --cflags kettle) -x c -fsyntax-only -
+          done

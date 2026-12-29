@@ -31,7 +31,7 @@ TEST_BINS = $(addprefix $(BUILD)/,$(TESTS)) $(patsubst %,$(BUILD)/test-example-%
 EXAMPLES = $(BUILD)/kettle-example $(BUILD)/kettle-workspace $(addprefix $(BUILD)/kettle-,$(EXAMPLE_TESTS))
 PTY_SUPPORT = $(patsubst %,$(BUILD)/pty-%.o,pty_support screen_support fixture_support)
 
-.PHONY: all core examples pieces test test-pty check sanitize install uninstall clean
+.PHONY: all core examples pieces test test-pty check bench sanitize install uninstall clean
 all: $(LIB)
 core: $(BUILD)/libkettle-core.a
 examples: $(EXAMPLES)
@@ -88,6 +88,10 @@ test-pty: examples $(BUILD)/test-workspace-child $(BUILD)/kettle-program-fixture
 	$(BUILD)/test-program-pty
 	$(BUILD)/test-pty
 check: test pieces test-pty
+bench: $(BUILD)/bench-text
+	$(BUILD)/bench-text
+$(BUILD)/bench-text: tests/bench_text.c $(LIB)
+	$(CC) $(FLAGS) $^ -o $@
 # Address checks are Linux only here, as in the runs this was tested with.
 sanitize:
 	$(MAKE) BUILD_DIR=$(BUILD)/sanitize check \

@@ -8,8 +8,9 @@ make pieces             # builds every program on this page
 build/pieces/list       # q quits, or Esc where you type
 ```
 
-The programs are then in `build/pieces` as well. With Kettle installed, build your
-own copy like this:
+The programs are then in `build/pieces` as well. Follow the
+[installation instructions](../README.md#your-first-program) to set up
+`pkg-config` before building your own copy.
 
 ```sh
 cc -std=c99 list.c $(pkg-config --cflags --libs kettle) -o list

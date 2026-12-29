@@ -151,7 +151,8 @@ bool kt_write_row(const struct kt_canvas *canvas, int row, FILE *output, const s
  * Output uses ANSI cursor addressing. Leave the outer terminal's last column
  * unused or disable automatic wrapping in the platform adapter. Invalidate after
  * any external writer, screen switch, or terminal recovery. No-op frames emit
- * nothing; successful calls flush output before accepting the frame.
+ * nothing. Changed runs may include short gaps. Successful calls flush
+ * output before accepting the frame.
  * A full repaint (first frame, new size, another theme or profile, after
  * invalidation) erases the display with ESC[2J and then writes every cell.
  * Setting `overwrite` after init skips the erase: every cell is still

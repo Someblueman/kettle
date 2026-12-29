@@ -54,7 +54,7 @@ int main(void) {
     struct kt_options options = {0};
     options.alt_screen = true;
     struct kt_program *program = kt_program_new(&counter, &model, &options);
-    int status = kt_program_run(program);   /* returns with the terminal restored */
+    int status = program ? kt_program_run(program) : -1;
     kt_program_free(program);
     return status;
 }
@@ -64,18 +64,29 @@ int main(void) {
   place it changes, one message at a time: a key, a mouse report, a whole paste,
   a new terminal size, a timer, a ready descriptor, a finished child, a signal.
   `update` returns whether it handled the message; an unhandled SIGINT, SIGTERM,
-  SIGHUP or SIGQUIT quits with status 128 + signal.
+  SIGHUP or SIGQUIT quits with status 128 + signal. In raw mode Ctrl-C
+  arrives as a key with `KT_MOD_CTRL`. Applications decide what it does.
 * **Effects are commands.** `update` never sleeps, forks or reads a descriptor.
   It queues a request and gets a message when there is news:
   `kt_cmd_timer` (once or repeating), `kt_cmd_watch` (a PTY, socket or pipe joins
   the loop's `poll`), `kt_cmd_spawn` (a child in its own session, output captured,
   time budget enforced, exactly one `KT_MSG_PROCESS`), `kt_cmd_exec` (lend the
   terminal to an editor), `kt_cmd_suspend`, `kt_cmd_post`, `kt_cmd_cancel`,
-  `kt_cmd_repaint`, `kt_cmd_theme`, `kt_cmd_quit`. Each takes a `tag` that
-  comes back in the message, so a reply finds its request.
+  `kt_cmd_repaint`, `kt_cmd_theme`, `kt_cmd_quit`. Commands that take a
+  `tag` send it back in the corresponding message.
+* **Timing.** Repeating timers report missed intervals in one message.
+  Record `kt_cmd_now(cmds)` at the start and subtract it from
+  `msg->u.timer.now_ms` to measure elapsed milliseconds. Both use the
+  same monotonic clock, including in the headless driver.
+* **Memory pressure.** An ID of 0 means a request could not be queued.
+  If the runtime cannot store commands or deliver messages, it stops with
+  status -1. A child accepted by `kt_cmd_spawn` has a reserved result slot.
+  Check `u.paste.truncated` before acting on a paste. Captured output
+  reports `truncated` and `failed` if storage runs out.
 * **`view` draws everything, every time,** into the frame's canvas. It must not
   change the model. The runtime compares the frame with what the terminal shows
-  and writes only the cells that differ. Cursor position, mouse reporting and
+  and writes changed runs, sometimes bridging gaps of up to 16 unchanged
+  cells. Cursor position, mouse reporting and
   window title are part of the frame (`kt_frame_cursor`, `kt_frame_mouse`,
   `kt_frame_title`); the runtime emits the changes and undoes them on exit.
 * **How it looks is not the view's business.** `view` draws in styles that name
@@ -83,7 +94,7 @@ int main(void) {
   what that looks like, and the runtime writes whatever the terminal can show.
   [Styling](#styling) is the whole story.
 
-What the runtime guarantees, so applications cannot get it wrong:
+The runtime handles frame timing, terminal modes and child processes.
 
 * An idle program is blocked in `poll`; nothing wakes it periodically. Watched
   descriptors and child pipes are in the poll set, so their data is handled the
@@ -97,19 +108,23 @@ What the runtime guarantees, so applications cannot get it wrong:
   a synchronized update (DEC mode 2026) unless disabled. A full repaint (new
   size, `kt_cmd_repaint`) overwrites every cell and never erases the display;
   the screen is cleared once, when the program takes it over.
-* The canvas is always exactly the terminal's size (SIGWINCH is handled; a
-  `KT_MSG_RESIZE` precedes the first frame) and every column is usable.
+* The canvas follows the terminal size up to `max_columns` and `max_rows`
+  (512×256 by default). A `KT_MSG_RESIZE` precedes the first frame.
+  The runtime handles SIGWINCH and makes every canvas column usable.
 * The runtime owns the terminal's rendition. It finds out what the terminal can
   show (24-bit colour, 256 colours, 16, or none; `NO_COLOR` is honoured) and
   converts every colour to that. Only changes of rendition are written, a frame
   that set one ends by resetting it, and a theme change repaints every cell in
   one update without erasing the display.
-* The terminal settings, descriptor flags and signal dispositions are restored
-  on every way out: `kt_cmd_quit`, a signal, `exit()` and fatal signals
-  (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT, which then proceed as usual).
+* The runtime restores terminal settings, descriptor flags and signal
+  dispositions on normal return and at `exit()`. It attempts cleanup on
+  SIGSEGV, SIGBUS, SIGFPE, SIGILL and SIGABRT before propagating the signal.
+  SIGKILL cannot be caught. If a terminal is left in raw mode, type
+  `stty sane` and press Ctrl-J in the shell.
 * A spawned child that outlives its budget, a `kt_cmd_cancel` or the program
   gets SIGTERM for its process group, then SIGKILL for its session after a grace
-  period, and is reaped.
+  period, and is reaped. `KT_SPAWN_LEAVE` opts a child out of shutdown
+  cleanup and its final report.
 * The runtime ignores SIGPIPE while it runs. Its own children start with the
   default disposition for every signal it handles or ignores and with an empty
   signal mask; `kt_child_signal` lists those signals for an application that
@@ -523,10 +538,12 @@ allocating.
 
 ## Run the examples
 
-From the repository root:
+Use GNU make and a C99 compiler in the repository root. Run the interactive
+examples in a UTF-8 terminal with ANSI cursor addressing.
 
 ```sh
 make examples
+build/kettle-brew --fast
 build/kettle-example
 build/kettle-counter
 build/kettle-themes
@@ -536,21 +553,31 @@ build/kettle-workspace
 build/kettle-workspace --shell
 ```
 
-`kettle-example` prints one static frame with the portable core alone.
-`kettle-counter`, `kettle-themes`, `kettle-components`, `kettle-gallery` and `kettle-workspace`
-are runtime applications; `kettle-components --print` writes its first screen
-once per built-in theme without the runtime.
+| Example | How to leave |
+| --- | --- |
+| `kettle-brew` | Close a dialog with Esc, then press q. At small sizes q always quits. |
+| `kettle-counter` and `kettle-themes` | Press q. |
+| `kettle-components` and `kettle-gallery` | Leave text entry or dialogs with Esc, then press q. |
+| `kettle-workspace` | Press q. |
+| `kettle-workspace --shell` or `--command` | Press Ctrl-B, release it, then press q. |
+| `kettle-example` and `kettle-components --print` | Print and exit on their own. |
+
+The tea timer fits 74×24 and shows the full animation at 100×30. Choose
+a tea with the arrows and press Enter. `--fast` makes one second count
+as twenty while steeping. The timer catches up after a stalled frame.
 
 The workspace without a shell uses explicitly synthetic content. Tab changes pane
 focus; `j/k` and arrows navigate/scroll; `h/l` collapse/expand the tree; the mouse
 selects and drags dividers. `q` exits. Both content panes retain independent scroll
 positions. At small sizes, Tab can reveal panes hidden by minimum-size constraints.
 
-With `--shell`, one pane owns a real `/bin/sh -i`. Ordinary input, including Tab,
-Ctrl-C and `q`, reaches that shell when focused. **Ctrl-B then Tab** changes focus;
-**Ctrl-B then q** exits the demo and closes its child. Ctrl-B then `[` enters
-scrollback, `j/k` scroll, and Ctrl-B then `]` returns to live output. Ctrl-B twice
-sends a literal Ctrl-B. `--command PROGRAM ARGS...` runs an explicit alternative
+With `--shell`, one pane owns a real `/bin/sh -i`. Ordinary input, including
+Tab, Ctrl-C and `q`, reaches the live shell when focused. **Ctrl-B then Tab**
+changes focus. **Ctrl-B then q** exits the demo and closes its child.
+Ctrl-B then `[` enters scrollback. Use `j/k` or the mouse wheel to scroll.
+While the footer says **Scrollback**, keys and pastes stay out of the shell.
+**Ctrl-B then `]`** returns to live output. Ctrl-B twice sends a literal
+Ctrl-B to the focused live shell. `--command PROGRAM ARGS...` runs an explicit alternative
 child without command-string interpolation. The inspector shows real child state,
 terminal dimensions and history usage.
 
@@ -569,8 +596,11 @@ cc -std=c99 -Wall -Wextra -Werror -pedantic -Isrc/kettle \
 
 * `kettle.h`: caller-owned cells, borrowed clipped surfaces, text, fills,
   borders, rules, panels, bars, columns, plots, graphs and presentation. Unchanged frames
-  emit zero bytes. A changed run emits cursor positioning and changed cells;
-  resizing, another theme or profile, or explicit invalidation repaints. Code
+  emit zero bytes. A changed run can include small unchanged gaps. A
+  resize, new theme or profile, or explicit invalidation repaints the frame.
+  Initialize canvases with `kt_init` and create views with `kt_canvas_view`.
+  Check its return value before using a view. Overwriting one half of a
+  wide character clears the other half, including just outside a view. Code
   that calls `kt_present` itself hands it the theme and profile, invalidates
   after outside writers, terminal suspension, or screen changes, and reserves
   the last outer terminal column to avoid automatic wrapping; under the runtime
@@ -586,7 +616,9 @@ cc -std=c99 -Wall -Wextra -Werror -pedantic -Isrc/kettle \
 * `input.h` and `tree.h`: bounded incremental key/mouse/paste decoding and a
   preorder navigation tree. A key event names the key (a Unicode scalar or a
   `KT_KEY_*` value) and its Shift/Alt/Ctrl modifiers, and always carries the
-  exact bytes received, so a terminal passthrough forwards input unchanged.
+  exact bytes received, so a terminal passthrough can forward input unchanged.
+  In bracketed paste mode only the closing marker ends a paste. A second
+  opening marker is part of the text.
 * `keymap.h`: one binding table for key chords ("ctrl+]", "ctrl+\ x") that
   drives matching, hint text and user configuration. A chord under way is
   visible to the caller; one that matches nothing is consumed whole and
