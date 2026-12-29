@@ -51,7 +51,7 @@ static int present_run(struct present_frame *f, int y, int x) {
     const struct kt_canvas *c = f->canvas;
     const struct kt_cell *cell = &c->cells[(size_t)y * (size_t)c->stride + (size_t)x];
     const struct kt_cell *old = &f->presenter->previous[(size_t)y * (size_t)c->width + (size_t)x];
-    struct kt_canvas run;
+    struct kt_canvas run = {0};
     int start = x;
     if (x > 0 && (!cell->width || (!f->full && !old->width))) start--;
     x = present_run_end(f->presenter, c, y, x, f->full);

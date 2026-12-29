@@ -86,8 +86,10 @@ static bool join_glyph(struct kt_terminal_model *t, struct kt_screen *s, uint32_
     enum kt_join join = kt_cell_join(base, cp);
     if (join == KT_JOIN_NONE) return false;
     if (join == KT_JOIN_DROP) return true;
+    /* Never emit a two-column sequence in the final single cell. */
+    if (join == KT_JOIN_WIDEN && (s->wrap_pending || x + 1 >= c->width || x + 1 != s->x)) return true;
     kt_store_join(base, cp);
-    if (join == KT_JOIN_WIDEN && !s->wrap_pending && x + 1 < c->width && x + 1 == s->x) {
+    if (join == KT_JOIN_WIDEN) {
         struct kt_cell *next = base + 1;
         if (next->width == 2 && x + 2 < c->width) next[1] = kt_term_blank(t);
         *next = *base; next->glyph = ' '; next->width = 0; next->combining_count = 0;
@@ -171,8 +173,8 @@ bool kt_term_init(struct kt_terminal_model *t, struct kt_cell *primary, struct k
     memset(t, 0, sizeof(*t));
     t->max_columns = max_columns; t->max_rows = max_rows;
     t->history = history; t->history_rows = history_rows;
-    t->primary.canvas = (struct kt_canvas){primary, columns, rows, max_columns, true};
-    t->alternate.canvas = (struct kt_canvas){alternate, columns, rows, max_columns, true};
+    t->primary.canvas = (struct kt_canvas){primary, columns, rows, max_columns, true, false, false};
+    t->alternate.canvas = (struct kt_canvas){alternate, columns, rows, max_columns, true, false, false};
     kt_term_reset(t);
     return true;
 }

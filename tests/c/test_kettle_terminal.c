@@ -76,6 +76,11 @@ int main(void) {
     feed("\033[1;2r\033[?6h\033[3;4r");
     assert(t.primary.y == 2);
     kt_term_reset(&t);
+    feed("123456789❤️");
+    assert(primary[9].glyph == 0x2764 && primary[9].width == 1 && !primary[9].combining_count);
+    assert(t.primary.wrap_pending);
+    feed("X"); assert(at(0, 1) == 'X');
+    kt_term_reset(&t);
     feed("👨‍👩‍👧‍👦 OK");
     assert(at(3,0) == 'O' && at(4,0) == 'K');
     kt_term_reset(&t);

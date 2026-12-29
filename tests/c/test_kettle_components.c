@@ -619,6 +619,13 @@ static void viewport_canvas(void) {
     blank(12, 4, true);
     kt_viewport_view(&v, &canvas, v.area);
     CHECK(!strcmp(row(2), " is longer"));
+    /* A copied row also repairs wide glyphs underneath both edges. */
+    kt_text(&canvas, (struct kt_rect){0, 0, 12, 1}, "茶12345678茶", KT_BASE);
+    kt_viewport_view(&v, &canvas, (struct kt_rect){1,0,10,1});
+    CHECK(cell(0, 0)->width == 1 && cell(11, 0)->width == 1);
+    v.top = 0;
+    kt_viewport_view(&v, &canvas, (struct kt_rect){10,0,10,1});
+    CHECK(cell(11, 0)->width == 1 && cell(11, 0)->glyph == ' ');
 }
 
 /* ---- confirm ------------------------------------------------------------- */

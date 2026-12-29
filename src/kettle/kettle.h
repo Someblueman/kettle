@@ -19,13 +19,20 @@ struct kt_cell {
     unsigned attributes;
     unsigned char width, combining_count;
 };
-struct kt_canvas { struct kt_cell *cells; int width, height, stride; bool unicode; };
+struct kt_canvas {
+    struct kt_cell *cells;
+    int width, height, stride;
+    bool unicode;
+    bool has_left, has_right;  /* parent cells adjacent to a borrowed view */
+};
 struct kt_rect { int x, y, width, height; };
 
 /* Rejects invalid dimensions, overflow, and insufficient caller storage. */
 bool kt_init(struct kt_canvas *out, struct kt_cell *cells, size_t capacity,
              int width, int height, bool unicode);
-/* A borrowed clipped surface shares its parent's storage and lifetime. */
+/* A borrowed clipped surface shares its parent's storage and lifetime.
+ * Overwriting half of a wide glyph blanks its other half, even just outside
+ * a view. Reading a row shows a glyph cut by the view's edge as a space. */
 bool kt_canvas_view(struct kt_canvas *out, const struct kt_canvas *parent, struct kt_rect area);
 void kt_clear(struct kt_canvas *canvas, struct kt_style style);
 bool kt_cell_equal(const struct kt_cell *a, const struct kt_cell *b);

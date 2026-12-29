@@ -384,17 +384,13 @@ static void draw_clipped(const struct kt_viewport *v, struct kt_canvas *canvas, 
 
 static void copy_row(const struct kt_viewport *v, struct kt_canvas *canvas, struct kt_rect row, int source_row) {
     const struct kt_canvas *s = v->source;
-    int x;
-    for (x = 0; x < row.width && v->left + x < s->width; x++) {
-        const struct kt_cell *from = &s->cells[source_row * s->stride + v->left + x];
-        if (row.x + x < 0 || row.x + x >= canvas->width || row.y < 0 || row.y >= canvas->height) continue;
-        /* A wide cell cut by either edge shows as a blank. */
-        if ((!from->width && x == 0) || (from->width == 2 && x + 1 >= row.width)) {
-            kt_put(canvas, row.x + x, row.y, ' ', kt_cell_style(from));
-            continue;
-        }
-        canvas->cells[row.y * canvas->stride + row.x + x] = *from;
-    }
+    struct kt_rect visible;
+    int offset;
+    if (row.width > s->width - v->left) row.width = s->width - v->left;
+    visible = kt_visible_row(canvas, row);
+    if (!visible.width) return;
+    offset = v->left + (visible.x - row.x);
+    kt_copy_cells(canvas, visible.x, visible.y, s->cells + source_row * s->stride + offset, visible.width);
 }
 
 void kt_viewport_view(const struct kt_viewport *v, struct kt_canvas *canvas, struct kt_rect area) {
