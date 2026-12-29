@@ -38,7 +38,8 @@ void kt_confirm_init(struct kt_confirm *c, const char *title, const char *body, 
     c->buttons[1] = accept ? accept : "OK";
     c->button_count = 2;
     c->cancel = 0;
-    c->accept = c->focus = c->chosen = 1;
+    c->accept = 1;
+    c->focus = c->chosen = destructive ? c->cancel : c->accept;
     c->destructive = destructive;
     s->border = KT_INK(KT_COLOR_ACCENT, 0);
     s->border_destructive = KT_INK(KT_COLOR_DANGER, 0);

@@ -636,6 +636,8 @@ static void confirm(void) {
     struct kt_msg tab = key(KT_KEY_TAB, 0), other = key('x', 0);
     kt_confirm_init(&c, "Remove head", "Remove feature-live?\n\nCloses its terminal and deletes the worktree.",
                     "Remove", "Cancel", true);
+    CHECK(c.focus == c.cancel && kt_confirm_update(&c, &enter, NULL) == KT_CONFIRM_CANCELLED);
+    CHECK(kt_confirm_update(&c, &tab, NULL) == KT_CONFIRM_HANDLED && c.focus == c.accept);
     /* Body rows (a line, a blank line, two wrapped) and six of panel. */
     CHECK(kt_confirm_height(&c, 40) == 4 + 6);
     kt_confirm_place(&c, (struct kt_rect){1, 1, 40, 10});
@@ -691,6 +693,7 @@ static void confirm_scroll(void) {
     struct kt_msg down = key(KT_KEY_DOWN, 0), up = key('k', 0), page = key(KT_KEY_PAGE_DOWN, 0);
     struct kt_msg enter = key(KT_KEY_ENTER, 0), space = key(' ', 0), tab = key(KT_KEY_TAB, 0), y = key('y', 0);
     kt_confirm_init(&c, "Install", "one\ntwo\nthree\nfour\nfive\nsix\nseven", "Approve", "Decline", false);
+    CHECK(c.focus == c.accept && kt_confirm_update(&c, &enter, NULL) == KT_CONFIRM_ACCEPTED);
     c.keyed = true;
     c.focus = c.cancel;
     /* Seven body rows, and room for three in a box six rows high. */

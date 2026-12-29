@@ -418,8 +418,9 @@ kt_textarea_init(&m->reply, m->text, sizeof(m->text));
 if (kt_textarea_update(&m->reply, msg, cmds) == KT_TEXTAREA_SUBMITTED) send(m, m->text);
 ```
 
-**Confirm.** A question in a panel with buttons; y, n, arrows, Enter, Esc and
-the mouse. A destructive one is drawn in the danger colour:
+**Confirm.** A question in a panel with buttons. Use y, n, arrows, Enter, Esc
+or the mouse. Destructive questions use the danger colour and focus Cancel
+so a stray Enter leaves things as they are. Other questions focus Accept.
 
 ```c
 kt_confirm_init(&m->confirm, "Remove head", question, "Remove", "Cancel", true);

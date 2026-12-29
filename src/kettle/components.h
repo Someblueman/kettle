@@ -517,8 +517,9 @@ struct kt_confirm {
     struct kt_binding keys[KT_CONFIRM_ACTIONS];
     struct kt_keymap_state chord;
 };
-/* Buttons "cancel" then "accept", the focus on accept. The hint for y reads
- * the accepting button's label in lower case ("y remove"). */
+/* Buttons "cancel" then "accept". Destructive questions start on cancel,
+ * other questions on accept. Set focus after init to choose another default.
+ * The hint for y reads the accepting button's label in lower case ("y remove"). */
 void kt_confirm_init(struct kt_confirm *confirm, const char *title, const char *body, const char *accept,
                      const char *cancel, bool destructive);
 enum kt_confirm_result kt_confirm_update(struct kt_confirm *confirm, const struct kt_msg *msg, struct kt_cmds *cmds);
