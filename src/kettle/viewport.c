@@ -114,7 +114,7 @@ static struct pos row_end(const struct line *l, struct pos start, int width, str
 }
 
 static int text_width(const struct kt_viewport *v, struct kt_rect area) {
-    return area.width - (v->scrollbar ? 1 : 0);
+    return area.width - (v->scrollbar && area.width > 1 ? 1 : 0);
 }
 
 int kt_viewport_line_rows(const struct kt_viewport *v, size_t index, int width) {
@@ -177,10 +177,17 @@ static void go(struct kt_viewport *v, struct spot s, struct spot end) {
     v->at_end = compare(s, end) >= 0;
 }
 
-static struct spot down(const struct kt_viewport *v, struct spot s, long rows) {
+static struct spot down(const struct kt_viewport *v, struct spot s, long rows, struct spot end) {
     size_t count = line_count(v);
     while (rows > 0 && s.line < count) {
-        int last = rows_here(v, s.line) - 1;
+        int last;
+        /* end_spot already measured the last scrollable line. */
+        if (s.line == end.line) {
+            if (rows >= end.row - s.row) return end;
+            s.row += (int)rows;
+            break;
+        }
+        last = rows_here(v, s.line) - 1;
         if (s.row > last) s.row = last;
         if (rows <= last - s.row) { s.row += (int)rows; break; }
         if (s.line + 1 == count) { s.row = last; break; }
@@ -205,7 +212,7 @@ static struct spot up(const struct kt_viewport *v, struct spot s, long rows) {
 void kt_viewport_scroll(struct kt_viewport *v, long rows) {
     struct spot s = current(v), end = end_spot(v, v->area);
     if (rows < 0) s = up(v, s, rows);
-    else if (rows > 0 && compare(s, end) < 0) s = down(v, s, rows);
+    else if (rows > 0 && compare(s, end) < 0) s = down(v, s, rows, end);
     go(v, s, end);
 }
 
@@ -313,20 +320,28 @@ void kt_viewport_set_canvas(struct kt_viewport *v, const struct kt_canvas *sourc
     v->at_end = false;
 }
 
+/* Both the width and the text supplied by the callback can change the
+ * number of wrapped rows in the first line on screen. */
+static void clamp_view(struct kt_viewport *v, bool stay) {
+    if (stay) { kt_viewport_bottom(v); return; }
+    if (v->top_row > 0) {
+        int rows = rows_here(v, v->top);
+        if (v->top_row >= rows) v->top_row = rows - 1;
+    }
+    go(v, current(v), end_spot(v, v->area));
+}
+
 void kt_viewport_set_count(struct kt_viewport *v, size_t count) {
-    bool stay = v->follow && (v->at_end || kt_viewport_at_bottom(v));
+    /* After a shrink the caller may already have removed the old tail. */
+    bool stay = v->follow && (v->at_end || (count >= v->count && kt_viewport_at_bottom(v)));
     v->count = count;
     if (v->top >= line_count(v)) { v->top = line_count(v) ? line_count(v) - 1 : 0; v->top_row = 0; }
-    if (stay) kt_viewport_bottom(v);
-    else go(v, current(v), end_spot(v, v->area));
+    clamp_view(v, stay);
 }
 
 void kt_viewport_place(struct kt_viewport *v, struct kt_rect area) {
-    bool stay = v->follow && v->at_end;
     v->area = area;
-    if (v->top_row >= rows_here(v, v->top)) v->top_row = rows_here(v, v->top) - 1;
-    if (stay) kt_viewport_bottom(v);
-    else go(v, current(v), end_spot(v, v->area));
+    clamp_view(v, v->follow && v->at_end);
 }
 
 /* ---- view --------------------------------------------------------------- */
@@ -401,7 +416,7 @@ void kt_viewport_view(const struct kt_viewport *v, struct kt_canvas *canvas, str
         else if (v->wrap) y += draw_wrapped(v, canvas, area, line, line == s.line ? s.row : 0, y);
         else { draw_clipped(v, canvas, row, line); y++; }
     }
-    if (v->scrollbar)
+    if (width < area.width)
         kt_ui_scrollbar(canvas, (struct kt_rect){area.x + area.width - 1, area.y, 1, area.height}, count, s.line,
                         line - s.line, v->style.scrollbar, v->style.thumb);
 }

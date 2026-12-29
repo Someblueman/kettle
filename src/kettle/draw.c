@@ -1,4 +1,5 @@
 #include "output_internal.h"
+#include <limits.h>
 #include <string.h>
 
 /* Measured text, borders and rules: the pieces a view is laid out with. */
@@ -9,7 +10,7 @@
 struct walk {
     struct kt_cell previous;   /* the cell a joining scalar would attach to */
     bool unicode, started;
-    int width;                 /* columns so far                            */
+    unsigned width;            /* columns so far                            */
 };
 
 /* The cell the walk has just laid out, as the canvas would hold it. */
@@ -53,43 +54,46 @@ size_t kt_next_scalar(const char *text, size_t remaining, uint32_t *cp) {
     return used;
 }
 
-/* What of a text fits in `limit` columns without cutting a cell or a
- * cluster: `bytes` of it, `width` columns wide. `total` is the whole width. */
-struct fit { size_t bytes; int width, total; };
+/* What fits in a row without cutting a cell or its joined scalars. */
+struct fit { size_t bytes; int width; };
 
-static struct fit measure_bytes(const char *text, size_t length, bool unicode, int limit, bool need_total) {
+static struct fit measure_bytes(const char *text, size_t length, bool unicode, int limit) {
     struct walk w;
-    struct fit fit = {0, 0, 0};
+    struct fit fit = {0, 0};
     size_t at = 0;
+    if (limit < 0) return fit;
+    /* Each ASCII byte takes one cell, including controls shown as '?'.
+     * Check the byte just beyond the cut too. A non-ASCII scalar there
+     * could still join or widen the last cell, so use the full walker. */
+    while (at < length && (unsigned char)text[at] < 0x80) {
+        if (at == (size_t)limit) return (struct fit){at, limit};
+        at++;
+    }
+    if (at == length) return (struct fit){at, (int)at};
     memset(&w, 0, sizeof(w));
     w.unicode = unicode;
+    at = 0;
     while (at < length) {
         uint32_t cp;
         size_t used = kt_next_scalar(text + at, length - at, &cp);
-        int before = w.width;
-        /* The text up to a new cell is whole: it fits if it is short enough. */
-        if (walk_scalar(&w, cp) && before <= limit) { fit.bytes = at; fit.width = before; }
-        /* Width can only grow. Fit callers need the last complete
-         * cluster, while alignment callers also need the full width. */
-        if (!need_total && w.width > limit) return fit;
+        int before = (int)w.width;
+        /* The start of a new cell finishes the previous cluster. */
+        if (walk_scalar(&w, cp)) { fit.bytes = at; fit.width = before; }
+        if (w.width > (unsigned)limit) return fit;
         at += used;
     }
-    if (w.width <= limit) { fit.bytes = length; fit.width = w.width; }
-    fit.total = w.width;
-    return fit;
-}
-
-static struct fit measure(const char *text, bool unicode, int limit) {
-    return measure_bytes(text, text ? strlen(text) : 0, unicode, limit, true);
+    return (struct fit){length, (int)w.width};
 }
 
 int kt_text_width(const char *text) {
-    return measure(text, true, 0).total;
+    size_t length = text ? strlen(text) : 0;
+    struct fit fit = measure_bytes(text, length, true, INT_MAX);
+    return fit.bytes < length ? INT_MAX : fit.width;
 }
 
 size_t kt_text_fit(const char *text, size_t length, int columns, int *width) {
-    struct fit fit = {0, 0, 0};
-    if (text && length) fit = measure_bytes(text, length, true, columns < 0 ? 0 : columns, false);
+    struct fit fit = {0, 0};
+    if (text && length) fit = measure_bytes(text, length, true, columns < 0 ? 0 : columns);
     if (width) *width = fit.width;
     return fit.bytes;
 }
@@ -131,10 +135,11 @@ static int align_offset(enum kt_align align, int spare) {
  * ellipsis. `fit` is the text that precedes the ellipsis. */
 static int fitted_width(const struct kt_canvas *c, const char *text, int room, struct fit *fit) {
     int dots = ellipsis_width(c);
-    *fit = measure(text, c->unicode, room);
-    if (fit->total <= room) return fit->total;
+    size_t length = strlen(text);
+    *fit = measure_bytes(text, length, c->unicode, room);
+    if (fit->bytes == length) return fit->width;
     if (room <= dots) { fit->bytes = 0; fit->width = 0; return room < 0 ? 0 : room; }
-    *fit = measure(text, c->unicode, room - dots);
+    *fit = measure_bytes(text, length, c->unicode, room - dots);
     return fit->width + dots;
 }
 
@@ -146,7 +151,7 @@ int kt_text_aligned(struct kt_canvas *c, struct kt_rect r, const char *text, enu
     if (!text || row.width < 1) return 0;
     used = fitted_width(c, text, row.width, &fit);
     x = draw_bytes(c, row, row.x + align_offset(align, row.width - used), text, fit.bytes, style);
-    if (fit.total > row.width) (void)draw_ellipsis(c, row, x, used - fit.width, style);
+    if (used > fit.width) (void)draw_ellipsis(c, row, x, used - fit.width, style);
     return used;
 }
 
@@ -159,7 +164,7 @@ static bool spans_fit(const struct kt_span *spans, const size_t *lengths, size_t
     size_t i;
     for (i = 0; i < count; i++) {
         size_t n = span_length(spans, lengths, i);
-        struct fit fit = measure_bytes(spans[i].text, n, unicode, room, false);
+        struct fit fit = measure_bytes(spans[i].text, n, unicode, room);
         if (fit.bytes < n) return false;
         room -= fit.width;
     }
@@ -183,7 +188,7 @@ int kt_spans_bytes(struct kt_canvas *c, struct kt_rect r, const struct kt_span *
     for (i = 0; i < count; i++) {
         const char *text = spans[i].text ? spans[i].text : "";
         size_t n = span_length(spans, lengths, i);
-        struct fit fit = measure_bytes(text, n, c->unicode, end - x, false);
+        struct fit fit = measure_bytes(text, n, c->unicode, end - x);
         x = draw_bytes(c, row, x, text, fit.bytes, spans[i].style);
         if (fit.bytes == n) continue;
         x = draw_ellipsis(c, row, x, row.x + row.width - x, spans[i].style);

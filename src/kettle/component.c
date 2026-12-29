@@ -293,6 +293,11 @@ size_t kt_ui_insert(char *text, size_t length, size_t capacity, size_t cursor, c
         char encoded[4];
         uint32_t cp;
         size_t n;
+        if ((unsigned char)bytes[at] >= 0x20 && (unsigned char)bytes[at] < 0x7f) {
+            text[length + added++] = bytes[at++];
+            remaining--;
+            continue;
+        }
         at += kt_next_scalar(bytes + at, count - at, &cp);
         if (cp == '\r' && multiline) {
             cp = '\n';
