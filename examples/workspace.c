@@ -14,14 +14,24 @@
 
 /* A paste reaches the shell whole, marked as a paste only if the program
  * running there asked for that. */
-static void demo_paste(struct demo *d, const char *bytes, size_t length) {
+static void demo_paste(struct demo *d, const struct kt_msg *msg) {
+    const char *bytes = msg->u.paste.bytes;
+    size_t length = msg->u.paste.length;
     char *whole;
-    if (!d->model || d->workspace.focus != 3 || d->scrolling) return;
+    d->prefix = false;
+    if (!demo_live(d)) return;
+    if (msg->u.paste.truncated || length > SIZE_MAX - 12) {
+        snprintf(d->notice, sizeof(d->notice), "Paste too long. Nothing sent.");
+        return;
+    }
     d->notice[0] = '\0';
     if (!d->model->bracketed_paste) { demo_send(d, bytes, length); return; }
     /* In one piece: a start without its end would leave the shell pasting. */
     whole = malloc(length + 12);
-    if (!whole) return;
+    if (!whole) {
+        snprintf(d->notice, sizeof(d->notice), "Out of memory. Paste not sent.");
+        return;
+    }
     memcpy(whole, "\033[200~", 6); memcpy(whole + 6, bytes, length); memcpy(whole + 6 + length, "\033[201~", 6);
     demo_send(d, whole, length + 12);
     free(whole);
@@ -111,7 +121,7 @@ static bool update(void *model, const struct kt_msg *msg, struct kt_cmds *cmds) 
     case KT_MSG_KEY: case KT_MSG_MOUSE:
         if (!demo_handle(d, &msg->u.event)) kt_cmd_quit(cmds, 0);
         break;
-    case KT_MSG_PASTE: demo_paste(d, msg->u.paste.bytes, msg->u.paste.length); break;
+    case KT_MSG_PASTE: demo_paste(d, msg); break;
     case KT_MSG_FD: working = !(msg->u.fd.revents & POLLNVAL) && child_read(d) && kt_pty_reap(&d->child); break;
     case KT_MSG_SIGNAL:
         /* Anything but a child's exit is left to the runtime, which quits. */
