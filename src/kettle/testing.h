@@ -17,8 +17,10 @@
  *     kt_test_free(t);
  *
  * Calls that feed the program also run it until it has nothing left to do,
- * exactly as one wake-up of the real loop would: every available message
- * goes through update, then at most one frame is drawn.
+ * draining the bytes supplied even across multiple reads. A source that
+ * never settles (for instance, a watched descriptor nobody reads) yields
+ * after 4096 consecutive messages without consuming input. Call kt_test_step
+ * to continue after handling the source.
  *
  * Nothing here ever blocks. An update that pumps the loop itself (a modal
  * helper calling kt_program_next) gets false from a wait for input the test

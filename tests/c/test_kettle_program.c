@@ -525,6 +525,37 @@ static void test_paste(void) {
     kt_test_free(t);
 }
 
+/* Partial reads never change framing. A second opening marker is literal. */
+static void test_paste_boundaries(void) {
+    const char bytes[] = "\033[200~A\033[200~B\033[12\033[201~x";
+    size_t split;
+    for (split = 0; split < sizeof(bytes); split++) {
+        struct recorder r;
+        struct kt_test *t = start(&r, NULL);
+        kt_test_input(t, bytes, split);
+        kt_test_input(t, bytes + split, sizeof(bytes) - 1 - split);
+        CHECK(!strcmp(r.log, "init R:20x4 P:12:A\033[200~B\033[12 K:x "));
+        kt_test_free(t);
+    }
+}
+
+static void test_large_input(void) {
+    struct recorder r;
+    struct kt_test *t = start(&r, NULL);
+    char keys[10000];
+    memset(keys, 'x', sizeof(keys));
+    kt_test_input(t, keys, sizeof(keys));
+    CHECK(r.updates == 10001 && kt_test_contains(t, "updates 10001"));
+    r.log[0] = '\0';
+    memcpy(keys, "\033[200~\033[", 8);
+    memset(keys + 8, '1', sizeof(keys) - 8);
+    memcpy(keys + sizeof(keys) - 7, "\033[201~x", 7);
+    kt_test_input(t, keys, sizeof(keys));
+    CHECK(r.updates == 10003 && kt_test_contains(t, "updates 10003"));
+    CHECK(has(r.log, "P:9987:\033[1111"));
+    kt_test_free(t);
+}
+
 static void test_paste_limit(void) {
     struct recorder r;
     struct kt_options options = {0};
@@ -969,6 +1000,8 @@ static void headless(void) {
     test_sequence_wait();
     test_paste();
     test_paste_outlasts_waits();
+    test_paste_boundaries();
+    test_large_input();
     test_paste_limit();
     test_mouse_and_focus();
     test_cursor_and_title();

@@ -278,7 +278,7 @@ static void paste_content(void) {
         P("q", 'q'), P("\x1d", ']'), P("\x1c", '\\'), P("\x02", 'b'), P("\r", KT_KEY_ENTER),
         P("\033[A", KT_KEY_SEQUENCE), P("\033[1;5C", KT_KEY_SEQUENCE), P("\033OP", KT_KEY_SEQUENCE),
         P("\033x", 'x'), P("\033[<0;1;1M", KT_KEY_SEQUENCE), P("\033[Z", KT_KEY_SEQUENCE),
-        P("\xc3\xa9", 0xe9)};
+        P("\033[200~", KT_KEY_SEQUENCE), P("\xc3\xa9", 0xe9)};
     size_t i;
     kt_input_init(&input);
     CHECK(send("\033[200~"));
@@ -322,7 +322,8 @@ static void paste_end(void) {
     CHECK(event.type == KT_PASTE_END);
     CHECK(send("\033[200~"));
     CHECK(!send("\033[12"));
-    CHECK(!kt_input_feed(&input, 0x1b, &event));
+    CHECK(kt_input_feed(&input, 0x1b, &event));
+    CHECK(event.type == KT_PASTE && raw_is("\033[12", 4));
     CHECK(send("[201~"));
     CHECK(event.type == KT_PASTE_END);
     /* A timeout inside a paste reports paste too. */
