@@ -213,7 +213,7 @@ bool kt_textinput_validate(struct kt_textinput *input);
 bool kt_textinput_insert(struct kt_textinput *input, const char *text, size_t length);
 /* The suggestion offered now, or NULL. */
 const char *kt_textinput_suggestion(const struct kt_textinput *input);
-/* Where the cursor is drawn in the placed area; false when unfocused. */
+/* False if unfocused or if the placed area has no room for a cursor. */
 bool kt_textinput_cursor(const struct kt_textinput *input, int *x, int *y);
 uint32_t kt_textinput_scope(const struct kt_textinput *input);
 struct kt_keymap kt_textinput_keymap(struct kt_textinput *input);
@@ -262,7 +262,7 @@ int kt_textarea_height(const struct kt_textarea *area, int width);
 void kt_textarea_set(struct kt_textarea *area, const char *text);
 /* Inserts at the cursor as a paste would; false when nothing fitted. */
 bool kt_textarea_insert(struct kt_textarea *area, const char *text, size_t length);
-/* Where the cursor is drawn in the placed area; false when unfocused. */
+/* False if unfocused or if the placed area has no room for a cursor. */
 bool kt_textarea_cursor(const struct kt_textarea *area, int *x, int *y);
 struct kt_keymap kt_textarea_keymap(struct kt_textarea *area);
 

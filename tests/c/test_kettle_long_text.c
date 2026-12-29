@@ -64,6 +64,13 @@ static void editors(void) {
     input.cursor = 1;
     CHECK(kt_textinput_insert(&input, buffer, 2) && !strcmp(buffer, "aabb"));
 
+    kt_textinput_set(&input, buffer);
+    CHECK(input.length == 4 && !strcmp(buffer, "aabb"));
+    kt_textinput_place(&input, (struct kt_rect){0, 0, 3, 1});
+    CHECK(kt_textinput_cursor(&input, &x, &y) && x == 2);
+    kt_textinput_place(&input, (struct kt_rect){0, 0, 2, 1});
+    CHECK(!kt_textinput_cursor(&input, &x, &y));
+
     buffer[0] = '\0';
     kt_textarea_init(&area, buffer, sizeof(buffer));
     kt_textarea_place(&area, (struct kt_rect){0,0,80,10});
@@ -75,6 +82,17 @@ static void editors(void) {
     kt_textarea_set(&area, "abc");
     area.cursor = 1;
     CHECK(kt_textarea_insert(&area, "茶\r\nX", 6) && !strcmp(buffer, "a茶\nXbc"));
+    kt_textarea_set(&area, buffer);
+    CHECK(!strcmp(buffer, "a茶\nXbc"));
+    area.focused = true;
+    kt_textarea_place(&area, (struct kt_rect){0, 0, 4, 1});
+    kt_textarea_set(&area, "茶");
+    CHECK(kt_textarea_cursor(&area, &x, &y) && x == 2 && y == 0);
+    CHECK(kt_init(&c, cells, 4096, 6, 1, true));
+    kt_textarea_view(&area, &c, area.area);
+    CHECK(!(cells[4].attributes & KT_REVERSE));
+    kt_textarea_place(&area, (struct kt_rect){0, 0, 2, 1});
+    CHECK(!kt_textarea_cursor(&area, &x, &y));
 }
 
 int main(void) {

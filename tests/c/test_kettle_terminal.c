@@ -106,6 +106,22 @@ int main(void) {
         kt_term_draw(&t, &c, 0, false); assert(visible[0].glyph == 's');
     }
     kt_term_reset(&t);
+    /* A wide history row may extend past the current terminal even when
+     * the destination has space for the whole character. */
+    feed("abc茶\r\n2\r\n3\r\n4\r\n5");
+    assert(t.history_count == 1);
+    {
+        struct kt_cell cells[10];
+        struct kt_canvas out;
+        assert(kt_init(&out, cells, 10, 10, 1, true));
+        assert(kt_term_resize(&t, 4, 4));
+        kt_term_draw(&t, &out, 1, false);
+        assert(cells[2].glyph == 'c' && cells[3].glyph == ' ' && cells[3].width == 1);
+        assert(kt_term_resize(&t, 10, 4));
+        kt_term_draw(&t, &out, 1, false);
+        assert(cells[3].width == 2 && cells[4].width == 0);
+    }
+    kt_term_reset(&t);
     feed("top\033[2;4r\033[4;1HZ\n");
     assert(at(0,0) == 't' && t.history_count == 0 && at(0,2) == 'Z');
     feed("\033[?6h\033[1;1HO"); assert(at(0,1) == 'O');

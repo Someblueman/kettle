@@ -98,7 +98,8 @@ static void keep_cursor_visible(struct kt_textinput *t) {
     const char *text = kt_textinput_value(t);
     int room = text_room(t);
     if (t->offset > t->cursor) t->offset = t->cursor;
-    if (room < 1) return;
+    if (room < 0) return;
+    if (!room) { t->offset = t->cursor; return; }
     /* For a long paste or End, skip the off-screen prefix in one pass.
      * A wide cell on the boundary may still need one more step. */
     if (t->cursor - t->offset > (size_t)room * 2) {
@@ -172,9 +173,9 @@ static void erase(struct kt_textinput *t, size_t from, size_t to) {
 }
 
 void kt_textinput_set(struct kt_textinput *t, const char *value) {
-    text_of(t)[0] = '\0';
+    if (!value) value = "";
     t->length = t->cursor = t->offset = 0;
-    if (value) (void)insert_bytes(t, value, strlen(value));
+    (void)insert_bytes(t, value, strlen(value));
     (void)changed(t);
 }
 
@@ -290,7 +291,7 @@ void kt_textinput_place(struct kt_textinput *t, struct kt_rect area) {
 }
 
 bool kt_textinput_cursor(const struct kt_textinput *t, int *x, int *y) {
-    if (!t->focused) return false;
+    if (!t->focused || t->area.height < 1 || text_room(t) < 0) return false;
     *x = t->area.x + prompt_width(t) + kt_ui_columns(kt_textinput_value(t), t->offset, t->cursor);
     *y = t->area.y;
     return true;

@@ -138,10 +138,10 @@ bool kt_textarea_insert(struct kt_textarea *t, const char *bytes, size_t length)
 }
 
 void kt_textarea_set(struct kt_textarea *t, const char *text) {
-    t->buffer[0] = '\0';
+    if (!text) text = "";
     t->length = t->cursor = 0;
     t->top = 0;
-    if (!text || !kt_textarea_insert(t, text, strlen(text))) (void)changed(t);
+    if (!kt_textarea_insert(t, text, strlen(text))) (void)changed(t);
 }
 
 static enum kt_textarea_result erase(struct kt_textarea *t, size_t from, size_t to) {
@@ -238,12 +238,19 @@ void kt_textarea_place(struct kt_textarea *t, struct kt_rect r) {
     keep_cursor_visible(t);
 }
 
+/* A glyph wider than the row can occupy the last cursor cell too.
+ * Keep the cursor on that glyph instead of restyling the adjacent field. */
+static int cursor_column(const struct kt_textarea *t, struct text_row row, int width) {
+    int column = BAR + kt_ui_columns(t->buffer, row.at, t->cursor);
+    return column < width ? column : BAR;
+}
+
 bool kt_textarea_cursor(const struct kt_textarea *t, int *x, int *y) {
     struct text_row row;
     int number;
-    if (!t->focused) return false;
+    if (!t->focused || t->area.height < 1 || t->area.width <= BAR) return false;
     row = cursor_row(t, room_in(t->area.width), &number);
-    *x = t->area.x + BAR + kt_ui_columns(t->buffer, row.at, t->cursor);
+    *x = t->area.x + cursor_column(t, row, t->area.width);
     *y = t->area.y + number - t->top;
     return true;
 }
@@ -265,8 +272,10 @@ static void draw_row(const struct kt_textarea *t, struct kt_canvas *canvas, stru
 
 void kt_textarea_view(const struct kt_textarea *t, struct kt_canvas *canvas, struct kt_rect r) {
     int room = room_in(r.width), y, number;
-    struct text_row row = row_number(t, room, t->top), at_cursor = cursor_row(t, room, &number);
+    struct text_row row, at_cursor;
     if (r.width <= BAR || r.height < 1) return;
+    row = row_number(t, room, t->top);
+    at_cursor = cursor_row(t, room, &number);
     kt_fill(canvas, r, t->style.field);
     for (y = 0; y < r.height; y++)
         kt_put(canvas, r.x, r.y + y, canvas->unicode ? 0x2503U : '|', t->focused ? t->style.prompt_focused : t->style.prompt);
@@ -280,6 +289,6 @@ void kt_textarea_view(const struct kt_textarea *t, struct kt_canvas *canvas, str
     }
     y = number - t->top;
     if (t->focused && y >= 0 && y < r.height)
-        kt_restyle(canvas, (struct kt_rect){r.x + BAR + kt_ui_columns(t->buffer, at_cursor.at, t->cursor), r.y + y, 1, 1},
+        kt_restyle(canvas, (struct kt_rect){r.x + cursor_column(t, at_cursor, r.width), r.y + y, 1, 1},
                    t->style.cursor);
 }
