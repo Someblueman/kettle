@@ -251,7 +251,7 @@ struct kt_style kt_style_resolve(struct kt_style style, const struct kt_paint *p
     out.fg = resolved(style.fg, paint, &out.attrs);
     out.bg = resolved(style.bg, paint, &out.attrs);
     if (style.attrs & (unsigned)KT_SHADE) recede(style, paint, &out);
-    out.attrs &= (unsigned)(KT_BOLD | KT_DIM | KT_ITALIC | KT_UNDERLINE | KT_REVERSE);
+    out.attrs &= (unsigned)(KT_BOLD | KT_DIM | KT_ITALIC | KT_UNDERLINE | KT_REVERSE | KT_STRIKETHROUGH);
     return out;
 }
 
@@ -285,6 +285,7 @@ static void attribute_parameters(struct sgr *s, unsigned attrs) {
     static const unsigned char codes[5] = {1, 2, 3, 4, 7};
     unsigned bit;
     for (bit = 0; bit < 5; bit++) if (attrs & (1U << bit)) parameter(s, codes[bit]);
+    if (attrs & KT_STRIKETHROUGH) parameter(s, 9);
 }
 
 /* Only what differs. Bold and dim share one "off" code, so dropping either
@@ -298,6 +299,7 @@ static void from_style(struct sgr *s, struct kt_style from, struct kt_style to) 
     if (removed & KT_ITALIC) parameter(s, 23);
     if (removed & KT_UNDERLINE) parameter(s, 24);
     if (removed & KT_REVERSE) parameter(s, 27);
+    if (removed & KT_STRIKETHROUGH) parameter(s, 29);
     attribute_parameters(s, added);
     if (from.fg != to.fg) color_parameters(s, to.fg, true);
     if (from.bg != to.bg) color_parameters(s, to.bg, false);

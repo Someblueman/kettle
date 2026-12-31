@@ -19,7 +19,7 @@
 #include <limits.h>
 #endif
 
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(__APPLE__) || defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
 /* Job-control shells put background jobs in separate process groups, and a
  * shell killed before it passes the hangup on leaves them running. The process
  * table tells session membership; signal only this owned session.
@@ -38,7 +38,7 @@ static void signal_session(pid_t session, int signal_number) {
         if (pids[i] > 0 && getsid(pids[i]) == session) kill(pids[i], signal_number);
     free(pids);
 }
-#else
+#elif defined(__linux__)
 static void signal_session(pid_t session, int signal_number) {
     DIR *directory = opendir("/proc");
     struct dirent *entry;
@@ -53,6 +53,11 @@ static void signal_session(pid_t session, int signal_number) {
         if (getsid((pid_t)value) == session) kill((pid_t)value, signal_number);
     }
     closedir(directory);
+}
+#else
+static void signal_session(pid_t session, int signal_number) {
+    (void)kill(-session, signal_number);
+    (void)kill(session, signal_number);
 }
 #endif
 
@@ -164,7 +169,7 @@ void kt_pty_close(struct kt_pty *p) {
     pid_t foreground = p->fd >= 0 ? tcgetpgrp(p->fd) : -1;
     int i, status;
     if (p->pid > 0 && !p->finished) {
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(__APPLE__) || defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
         stop_session(p->pid);
 #endif
         if (foreground > 0 && foreground != p->pid && getsid(foreground) == p->pid) kill(-foreground, SIGHUP);

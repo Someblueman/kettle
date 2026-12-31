@@ -78,7 +78,7 @@ static enum kt_toasts_result expire(struct kt_toasts *t, const struct kt_msg *ms
     return KT_TOASTS_IGNORED;
 }
 
-static enum kt_toasts_result click(struct kt_toasts *t, const struct kt_msg *msg, struct kt_cmds *cmds) {
+static enum kt_toasts_result toast_click(struct kt_toasts *t, const struct kt_msg *msg, struct kt_cmds *cmds) {
     size_t i;
     int x, y;
     for (i = 0; i < t->count; i++) {
@@ -93,7 +93,7 @@ enum kt_toasts_result kt_toasts_update(struct kt_toasts *t, const struct kt_msg 
     bool consumed;
     int action;
     if (msg->type == KT_MSG_TIMER) return msg->tag == t->tag ? expire(t, msg) : KT_TOASTS_IGNORED;
-    if (msg->type == KT_MSG_MOUSE) return click(t, msg, cmds);
+    if (msg->type == KT_MSG_MOUSE) return toast_click(t, msg, cmds);
     action = kt_ui_action(t->keys, KT_TOASTS_ACTIONS, &t->chord, 1, msg, &consumed);
     if (action == KT_TOASTS_DISMISS && t->count) {
         kt_toasts_dismiss(t, cmds);

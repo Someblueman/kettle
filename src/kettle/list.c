@@ -56,15 +56,15 @@ static bool is_header(const struct kt_list *l, size_t row) {
     return item.header;
 }
 
-static int row_height(const void *context, size_t row) {
+static int list_row_height(const void *context, size_t row) {
     const struct kt_list *l = context;
     return is_header(l, row) ? 1 : (l->item_height == 2 ? 2 : 1);
 }
 
-static struct kt_ui_rows rows_of(const struct kt_list *l) {
+static struct kt_ui_rows list_rows_of(const struct kt_list *l) {
     struct kt_ui_rows rows;
     rows.count = kt_list_rows(l);
-    rows.height = row_height;
+    rows.height = list_row_height;
     rows.context = l;
     return rows;
 }
@@ -86,32 +86,32 @@ static bool shows_filter(const struct kt_list *l) { return l->filtering || filte
 
 /* The rows area: the area less the filter bar, the status line and the
  * scroll bar's column. */
-static struct kt_rect body_of(const struct kt_list *l, struct kt_rect area) {
-    struct kt_ui_rows rows = rows_of(l);
+static struct kt_rect list_body_of(const struct kt_list *l, struct kt_rect area) {
+    struct kt_ui_rows rows = list_rows_of(l);
     if (shows_filter(l)) (void)kt_rect_cut(area, KT_SIDE_TOP, 1, &area);
     if (l->status_line && area.height > 1) (void)kt_rect_cut(area, KT_SIDE_BOTTOM, 1, &area);
     if (l->scrollbar && kt_ui_bottom_top(&rows, area.height) > 0) (void)kt_rect_cut(area, KT_SIDE_RIGHT, 1, &area);
     return area;
 }
 
-static int body_height(const struct kt_list *l) { return body_of(l, l->area).height; }
+static int body_height(const struct kt_list *l) { return list_body_of(l, l->area).height; }
 
 /* Keeps the selection in view, with its section's header when there is room. */
-static void reveal(struct kt_list *l) {
-    struct kt_ui_rows rows = rows_of(l);
+static void list_reveal(struct kt_list *l) {
+    struct kt_ui_rows rows = list_rows_of(l);
     int height = body_height(l);
     size_t last = kt_ui_bottom_top(&rows, height);
     if (l->top > last) l->top = last;
     if (l->selected == KT_NONE) return;
     l->top = kt_ui_scroll_to(&rows, l->top, l->selected, height);
-    if (l->top == l->selected && l->top > 0 && is_header(l, l->top - 1) && height > row_height(l, l->selected))
+    if (l->top == l->selected && l->top > 0 && is_header(l, l->top - 1) && height > list_row_height(l, l->selected))
         l->top--;
 }
 
-static enum kt_list_result select_row(struct kt_list *l, size_t row) {
+static enum kt_list_result list_select_row(struct kt_list *l, size_t row) {
     size_t before = kt_list_index(l);
     if (row != KT_NONE) l->selected = row;
-    reveal(l);
+    list_reveal(l);
     return kt_list_index(l) != before ? KT_LIST_MOVED : KT_LIST_HANDLED;
 }
 
@@ -137,8 +137,8 @@ static size_t step_rows(const struct kt_list *l, long steps) {
     return row;
 }
 
-static long page(const struct kt_list *l) {
-    struct kt_ui_rows rows = rows_of(l);
+static long list_page(const struct kt_list *l) {
+    struct kt_ui_rows rows = list_rows_of(l);
     size_t shown = kt_ui_rows_shown(&rows, l->top, body_height(l));
     return shown > 1 ? (long)shown - 1 : 1;
 }
@@ -159,7 +159,7 @@ static void add_match(struct kt_list *l, size_t index, const char *pattern) {
 
 /* Matches the filter again; the selection stays on its item if it still
  * shows, and otherwise goes to the first row. */
-static void refilter(struct kt_list *l, size_t keep) {
+static void list_refilter(struct kt_list *l, size_t keep) {
     const char *pattern = kt_textinput_value(&l->filter);
     size_t i;
     l->match_count = 0;
@@ -168,12 +168,12 @@ static void refilter(struct kt_list *l, size_t keep) {
     if (l->ranked) kt_fuzzy_rank(l->matches, l->match_count);
     l->selected = KT_NONE;
     if (keep == KT_NONE || !kt_list_select(l, keep)) l->selected = first_row(l);
-    reveal(l);
+    list_reveal(l);
 }
 
 static enum kt_list_result filtered(struct kt_list *l, size_t before) {
     l->top = 0;
-    refilter(l, before);
+    list_refilter(l, before);
     return kt_list_index(l) != before ? KT_LIST_MOVED : KT_LIST_HANDLED;
 }
 
@@ -181,7 +181,7 @@ void kt_list_set_filter(struct kt_list *l, const char *text) {
     size_t keep = kt_list_index(l);
     kt_textinput_set(&l->filter, text);
     l->top = 0;
-    refilter(l, keep);
+    list_refilter(l, keep);
 }
 
 static enum kt_list_result clear_filter(struct kt_list *l) {
@@ -193,17 +193,17 @@ static enum kt_list_result clear_filter(struct kt_list *l) {
 
 /* ---- input -------------------------------------------------------------- */
 
-static enum kt_list_result perform(struct kt_list *l, int action) {
+static enum kt_list_result list_perform(struct kt_list *l, int action) {
     switch (action) {
-    case KT_LIST_UP: return select_row(l, step_rows(l, -1));
-    case KT_LIST_DOWN: return select_row(l, step_rows(l, 1));
-    case KT_LIST_PAGE_UP: return select_row(l, step_rows(l, -page(l)));
-    case KT_LIST_PAGE_DOWN: return select_row(l, step_rows(l, page(l)));
-    case KT_LIST_TOP: return select_row(l, first_row(l));
-    case KT_LIST_BOTTOM: return select_row(l, last_row(l));
+    case KT_LIST_UP: return list_select_row(l, step_rows(l, -1));
+    case KT_LIST_DOWN: return list_select_row(l, step_rows(l, 1));
+    case KT_LIST_PAGE_UP: return list_select_row(l, step_rows(l, -list_page(l)));
+    case KT_LIST_PAGE_DOWN: return list_select_row(l, step_rows(l, list_page(l)));
+    case KT_LIST_TOP: return list_select_row(l, first_row(l));
+    case KT_LIST_BOTTOM: return list_select_row(l, last_row(l));
     case KT_LIST_CHOOSE: return kt_list_index(l) != KT_NONE ? KT_LIST_CHOSEN : KT_LIST_HANDLED;
-    case KT_LIST_FILTER: l->filtering = l->filter.focused = true; reveal(l); return KT_LIST_HANDLED;
-    case KT_LIST_FILTER_ACCEPT: l->filtering = l->filter.focused = false; reveal(l); return KT_LIST_HANDLED;
+    case KT_LIST_FILTER: l->filtering = l->filter.focused = true; list_reveal(l); return KT_LIST_HANDLED;
+    case KT_LIST_FILTER_ACCEPT: l->filtering = l->filter.focused = false; list_reveal(l); return KT_LIST_HANDLED;
     case KT_LIST_FILTER_CLEAR: return clear_filter(l);
     default: return KT_LIST_HANDLED;
     }
@@ -222,9 +222,9 @@ static enum kt_list_result editing_keys(struct kt_list *l, const struct kt_msg *
     return r == KT_TEXTINPUT_IGNORED ? KT_LIST_IGNORED : KT_LIST_HANDLED;
 }
 
-static enum kt_list_result mouse(struct kt_list *l, const struct kt_msg *msg) {
-    struct kt_rect body = body_of(l, l->area);
-    struct kt_ui_rows rows = rows_of(l);
+static enum kt_list_result list_mouse(struct kt_list *l, const struct kt_msg *msg) {
+    struct kt_rect body = list_body_of(l, l->area);
+    struct kt_ui_rows rows = list_rows_of(l);
     size_t row;
     int x, y, wheel = kt_ui_wheel(msg);
     if (wheel && kt_ui_inside(l->area, msg->u.event.x, msg->u.event.y)) {
@@ -243,10 +243,10 @@ enum kt_list_result kt_list_update(struct kt_list *l, const struct kt_msg *msg, 
     bool consumed;
     int action;
     (void)cmds;
-    if (msg->type == KT_MSG_MOUSE) return mouse(l, msg);
+    if (msg->type == KT_MSG_MOUSE) return list_mouse(l, msg);
     if (l->filtering && filter_text(msg)) return editing_keys(l, msg);
     action = kt_ui_action(l->keys, KT_LIST_ACTIONS, &l->chord, kt_list_scope(l), msg, &consumed);
-    if (action >= 0) return perform(l, action);
+    if (action >= 0) return list_perform(l, action);
     if (consumed) return KT_LIST_HANDLED;
     return l->filtering ? editing_keys(l, msg) : KT_LIST_IGNORED;
 }
@@ -300,14 +300,14 @@ void kt_list_filter_storage(struct kt_list *l, struct kt_match *matches, size_t 
     size_t keep = kt_list_index(l);
     l->matches = capacity ? matches : NULL;
     l->match_capacity = capacity;
-    refilter(l, keep);
+    list_refilter(l, keep);
 }
 
 void kt_list_set_count(struct kt_list *l, size_t count) {
     size_t keep = kt_list_index(l);
     l->count = count;
     if (keep != KT_NONE && keep >= count) keep = count ? count - 1 : KT_NONE;
-    refilter(l, keep);
+    list_refilter(l, keep);
 }
 
 bool kt_list_select(struct kt_list *l, size_t index) {
@@ -315,7 +315,7 @@ bool kt_list_select(struct kt_list *l, size_t index) {
     for (row = 0; row < rows; row++) {
         if (kt_list_row_item(l, row) != index || is_header(l, row)) continue;
         l->selected = row;
-        reveal(l);
+        list_reveal(l);
         return true;
     }
     return false;
@@ -324,7 +324,7 @@ bool kt_list_select(struct kt_list *l, size_t index) {
 void kt_list_place(struct kt_list *l, struct kt_rect area) {
     l->area = area;
     kt_textinput_place(&l->filter, (struct kt_rect){area.x + 1, area.y, area.width - 1, 1});
-    reveal(l);
+    list_reveal(l);
 }
 
 /* ---- view --------------------------------------------------------------- */
@@ -344,7 +344,7 @@ static struct kt_rect draw_icon(struct kt_canvas *canvas, struct kt_rect line, c
     return kt_rect_inset(line, 0, 0, 0, width + 1);
 }
 
-static void draw_item(const struct kt_list *l, struct kt_canvas *canvas, struct kt_rect row,
+static void list_draw_item(const struct kt_list *l, struct kt_canvas *canvas, struct kt_rect row,
                       const struct kt_list_item *item, bool selected) {
     bool lit = selected && l->focused;
     struct kt_style title = lit ? l->style.title_selected : l->style.title;
@@ -372,19 +372,19 @@ static void draw_rows(const struct kt_list *l, struct kt_canvas *canvas, struct 
     int y = body.y;
     while (row < rows && y < body.y + body.height) {
         struct kt_list_item item;
-        int height = row_height(l, row);
+        int height = list_row_height(l, row);
         struct kt_rect line = {body.x, y, body.width, height};
         if (line.y + line.height > body.y + body.height) line.height = body.y + body.height - line.y;
         row_item(l, row, &item);
         if (item.header) draw_header(l, canvas, line, item.title);
-        else draw_item(l, canvas, line, &item, row == l->selected);
+        else list_draw_item(l, canvas, line, &item, row == l->selected);
         y += height;
         row++;
     }
 }
 
-static void draw_status(const struct kt_list *l, struct kt_canvas *canvas, struct kt_rect line, struct kt_rect body) {
-    struct kt_ui_rows rows = rows_of(l);
+static void list_draw_status(const struct kt_list *l, struct kt_canvas *canvas, struct kt_rect line, struct kt_rect body) {
+    struct kt_ui_rows rows = list_rows_of(l);
     size_t shown = kt_ui_rows_shown(&rows, l->top, body.height);
     char text[96];
     if (!rows.count) return;
@@ -403,13 +403,13 @@ static void draw_filter(const struct kt_list *l, struct kt_canvas *canvas, struc
 }
 
 void kt_list_view(const struct kt_list *l, struct kt_canvas *canvas, struct kt_rect area) {
-    struct kt_rect body = body_of(l, area), rest = area, line;
-    struct kt_ui_rows rows = rows_of(l);
+    struct kt_rect body = list_body_of(l, area), rest = area, line;
+    struct kt_ui_rows rows = list_rows_of(l);
     if (area.width < 1 || area.height < 1) return;
     if (shows_filter(l)) draw_filter(l, canvas, kt_rect_cut(rest, KT_SIDE_TOP, 1, &rest));
     if (l->status_line && rest.height > 1) {
         line = kt_rect_cut(rest, KT_SIDE_BOTTOM, 1, &rest);
-        draw_status(l, canvas, line, body);
+        list_draw_status(l, canvas, line, body);
     }
     if (!rows.count) {
         const char *empty = filter_applied(l) ? "No matches" : l->empty;

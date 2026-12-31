@@ -5,20 +5,20 @@
 /* A filterable dialog of the application's bindings. A binding is named by
  * its position among the listed ones, counted across the sources. */
 
-#define ALL 1U
+#define PAL_ALL 1U
 
 static const struct kt_binding palette_keys[KT_PALETTE_ACTIONS] = {
-    KT_UI_ROW(KT_PALETTE_UP, "palette.up", "select", ALL, NULL, 1, 2, KT_UI_CHORD(KT_KEY_UP, 0),
+    KT_UI_ROW(KT_PALETTE_UP, "palette.up", "select", PAL_ALL, NULL, 1, 2, KT_UI_CHORD(KT_KEY_UP, 0),
               KT_UI_CHORD('p', KT_MOD_CTRL)),
-    KT_UI_ROW(KT_PALETTE_DOWN, "palette.down", "select", ALL, NULL, 1, 2, KT_UI_CHORD(KT_KEY_DOWN, 0),
+    KT_UI_ROW(KT_PALETTE_DOWN, "palette.down", "select", PAL_ALL, NULL, 1, 2, KT_UI_CHORD(KT_KEY_DOWN, 0),
               KT_UI_CHORD('n', KT_MOD_CTRL)),
-    KT_UI_ROW(KT_PALETTE_CHOOSE, "palette.choose", "run", ALL, NULL, 2, 1, KT_UI_CHORD(KT_KEY_ENTER, 0),
+    KT_UI_ROW(KT_PALETTE_CHOOSE, "palette.choose", "run", PAL_ALL, NULL, 2, 1, KT_UI_CHORD(KT_KEY_ENTER, 0),
               KT_UI_NO_CHORD),
-    KT_UI_ROW(KT_PALETTE_CANCEL, "palette.cancel", "cancel", ALL, NULL, 2, 1, KT_UI_CHORD(KT_KEY_ESCAPE, 0),
+    KT_UI_ROW(KT_PALETTE_CANCEL, "palette.cancel", "cancel", PAL_ALL, NULL, 2, 1, KT_UI_CHORD(KT_KEY_ESCAPE, 0),
               KT_UI_NO_CHORD),
 };
 
-static bool listed(const struct kt_binding *b, uint32_t scope) { return (b->scope & scope) && b->label && b->label[0]; }
+static bool pal_listed(const struct kt_binding *b, uint32_t scope) { return (b->scope & scope) && b->label && b->label[0]; }
 
 /* The listed binding at a position, or NULL past the end. */
 static const struct kt_binding *binding_at(const struct kt_palette *p, size_t position) {
@@ -26,7 +26,7 @@ static const struct kt_binding *binding_at(const struct kt_palette *p, size_t po
     for (s = 0; s < p->source_count; s++)
         for (i = 0; i < p->sources[s].count; i++) {
             const struct kt_binding *b = &p->sources[s].bindings[i];
-            if (!listed(b, p->sources[s].scope)) continue;
+            if (!pal_listed(b, p->sources[s].scope)) continue;
             if (!position--) return b;
         }
     return NULL;
@@ -47,7 +47,7 @@ static int score(const char *query, const char *title, const struct kt_binding *
     return label > name ? label : name;
 }
 
-static void add(struct kt_palette *p, size_t position, const struct kt_binding *b, const char *query) {
+static void pal_add(struct kt_palette *p, size_t position, const struct kt_binding *b, const char *query) {
     struct kt_command command;
     int value;
     if (!command_of(p, b, &command)) return;
@@ -58,14 +58,14 @@ static void add(struct kt_palette *p, size_t position, const struct kt_binding *
     p->matches[p->match_count++].score = value;
 }
 
-static void refilter(struct kt_palette *p) {
+static void pal_refilter(struct kt_palette *p) {
     const char *query = kt_textinput_value(&p->query);
     size_t s, i, position = 0;
     p->match_count = p->listed = 0;
     for (s = 0; s < p->source_count; s++)
         for (i = 0; i < p->sources[s].count; i++) {
             const struct kt_binding *b = &p->sources[s].bindings[i];
-            if (listed(b, p->sources[s].scope)) add(p, position++, b, query);
+            if (pal_listed(b, p->sources[s].scope)) pal_add(p, position++, b, query);
         }
     if (query[0]) kt_fuzzy_rank(p->matches, p->match_count);
     p->selected = p->top = 0;
@@ -99,23 +99,23 @@ bool kt_palette_set(struct kt_palette *p, const struct kt_help_source *sources, 
     if (p->source_count) memcpy(p->sources, sources, p->source_count * sizeof(sources[0]));
     kt_textinput_set(&p->query, "");
     p->chosen = NULL;
-    refilter(p);
+    pal_refilter(p);
     return count <= KT_HELP_SOURCES;
 }
 
 const struct kt_binding *kt_palette_chosen(const struct kt_palette *p) { return p->chosen; }
-uint32_t kt_palette_scope(const struct kt_palette *p) { (void)p; return ALL; }
+uint32_t kt_palette_scope(const struct kt_palette *p) { (void)p; return PAL_ALL; }
 
 struct kt_keymap kt_palette_keymap(struct kt_palette *p) {
     return (struct kt_keymap){p->keys, KT_PALETTE_ACTIONS};
 }
 
 /* A described command has its detail on a second line. */
-static int row_height(const struct kt_palette *p) { return p->describe ? 2 : 1; }
+static int pal_row_height(const struct kt_palette *p) { return p->describe ? 2 : 1; }
 
 int kt_palette_height(const struct kt_palette *p, int width) {
     (void)width;
-    return (p->rows > 0 ? p->rows : 1) * row_height(p) + 2 + 4;
+    return (p->rows > 0 ? p->rows : 1) * pal_row_height(p) + 2 + 4;
 }
 
 /* The query row and the result rows inside the panel. */
@@ -129,17 +129,17 @@ void kt_palette_place(struct kt_palette *p, struct kt_rect area) {
 
 /* ---- input -------------------------------------------------------------- */
 
-static int shown(const struct kt_palette *p) {
-    int rows = results_of(p->area).height / row_height(p);
+static int pal_shown(const struct kt_palette *p) {
+    int rows = results_of(p->area).height / pal_row_height(p);
     return rows < 1 ? 1 : rows;
 }
 
-static enum kt_palette_result move(struct kt_palette *p, int step) {
+static enum kt_palette_result pal_move(struct kt_palette *p, int step) {
     if (!p->match_count) return KT_PALETTE_HANDLED;
     if (step < 0 && p->selected > 0) p->selected--;
     if (step > 0 && p->selected + 1 < p->match_count) p->selected++;
     if (p->selected < p->top) p->top = p->selected;
-    if (p->selected >= p->top + (size_t)shown(p)) p->top = p->selected + 1 - (size_t)shown(p);
+    if (p->selected >= p->top + (size_t)pal_shown(p)) p->top = p->selected + 1 - (size_t)pal_shown(p);
     return KT_PALETTE_HANDLED;
 }
 
@@ -149,12 +149,12 @@ static enum kt_palette_result choose(struct kt_palette *p) {
     return p->chosen ? KT_PALETTE_CHOSEN : KT_PALETTE_HANDLED;
 }
 
-static enum kt_palette_result mouse(struct kt_palette *p, const struct kt_msg *msg) {
+static enum kt_palette_result pal_mouse(struct kt_palette *p, const struct kt_msg *msg) {
     struct kt_rect results = results_of(p->area);
     int x, y, wheel = kt_ui_wheel(msg);
-    if (wheel) return move(p, wheel);
+    if (wheel) return pal_move(p, wheel);
     if (!kt_ui_click(msg, results, &x, &y)) return KT_PALETTE_HANDLED;
-    y /= row_height(p);
+    y /= pal_row_height(p);
     if (p->top + (size_t)y >= p->match_count) return KT_PALETTE_HANDLED;
     p->selected = p->top + (size_t)y;
     return choose(p);
@@ -163,14 +163,14 @@ static enum kt_palette_result mouse(struct kt_palette *p, const struct kt_msg *m
 enum kt_palette_result kt_palette_update(struct kt_palette *p, const struct kt_msg *msg, struct kt_cmds *cmds) {
     bool consumed;
     int action;
-    if (msg->type == KT_MSG_MOUSE) return mouse(p, msg);
-    action = kt_ui_action(p->keys, KT_PALETTE_ACTIONS, &p->chord, ALL, msg, &consumed);
-    if (action == KT_PALETTE_UP || action == KT_PALETTE_DOWN) return move(p, action == KT_PALETTE_UP ? -1 : 1);
+    if (msg->type == KT_MSG_MOUSE) return pal_mouse(p, msg);
+    action = kt_ui_action(p->keys, KT_PALETTE_ACTIONS, &p->chord, PAL_ALL, msg, &consumed);
+    if (action == KT_PALETTE_UP || action == KT_PALETTE_DOWN) return pal_move(p, action == KT_PALETTE_UP ? -1 : 1);
     if (action == KT_PALETTE_CHOOSE) return choose(p);
     if (action == KT_PALETTE_CANCEL) return KT_PALETTE_CANCELLED;
     if (consumed) return KT_PALETTE_HANDLED;
     switch (kt_textinput_update(&p->query, msg, cmds)) {
-    case KT_TEXTINPUT_CHANGED: refilter(p); return KT_PALETTE_HANDLED;
+    case KT_TEXTINPUT_CHANGED: pal_refilter(p); return KT_PALETTE_HANDLED;
     case KT_TEXTINPUT_IGNORED: return KT_PALETTE_IGNORED;
     default: return KT_PALETTE_HANDLED;
     }
@@ -178,7 +178,7 @@ enum kt_palette_result kt_palette_update(struct kt_palette *p, const struct kt_m
 
 /* ---- view --------------------------------------------------------------- */
 
-static void draw_row(const struct kt_palette *p, struct kt_canvas *canvas, struct kt_rect row,
+static void pal_draw_row(const struct kt_palette *p, struct kt_canvas *canvas, struct kt_rect row,
                      const struct kt_binding *b, bool selected) {
     struct kt_style label = p->style.label, keys_ink = p->style.keys, name = p->style.name, match = p->style.match;
     struct kt_rect text = kt_rect_inset((struct kt_rect){row.x, row.y, row.width, 1}, 0, 1, 0, 2);
@@ -214,11 +214,11 @@ static void draw_count(const struct kt_palette *p, struct kt_canvas *canvas, str
 void kt_palette_view(const struct kt_palette *p, struct kt_canvas *canvas, struct kt_rect area) {
     struct kt_help_source hints;
     struct kt_rect inside, results = results_of(area);
-    int high = row_height(p);
+    int high = pal_row_height(p);
     size_t i;
     hints.bindings = p->keys;
     hints.count = KT_PALETTE_ACTIONS;
-    hints.scope = ALL;
+    hints.scope = PAL_ALL;
     inside = kt_ui_dialog(canvas, area, p->title, p->style.border, p->style.title, &hints, 1, &p->style.hints);
     kt_textinput_view(&p->query, canvas, (struct kt_rect){inside.x, inside.y, inside.width, 1});
     draw_count(p, canvas, (struct kt_rect){inside.x, inside.y, inside.width, 1});
@@ -227,7 +227,7 @@ void kt_palette_view(const struct kt_palette *p, struct kt_canvas *canvas, struc
                               "No matching command", KT_ALIGN_LEFT, p->style.empty);
     for (i = p->top; i < p->match_count && ((int)(i - p->top) + 1) * high <= results.height; i++) {
         const struct kt_binding *b = binding_at(p, p->matches[i].index);
-        if (b) draw_row(p, canvas, (struct kt_rect){results.x, results.y + (int)(i - p->top) * high, results.width, high}, b,
+        if (b) pal_draw_row(p, canvas, (struct kt_rect){results.x, results.y + (int)(i - p->top) * high, results.width, high}, b,
                         i == p->selected);
     }
 }

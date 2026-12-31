@@ -31,14 +31,33 @@ TEST_BINS = $(addprefix $(BUILD)/,$(TESTS)) $(patsubst %,$(BUILD)/test-example-%
 EXAMPLES = $(BUILD)/kettle-example $(BUILD)/kettle-workspace $(addprefix $(BUILD)/kettle-,$(EXAMPLE_TESTS))
 PTY_SUPPORT = $(patsubst %,$(BUILD)/pty-%.o,pty_support screen_support fixture_support)
 
-.PHONY: all core examples pieces test test-pty check bench sanitize install uninstall clean
+CXX ?= c++
+UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+SHARED_EXT = dylib
+SHARED_FLAGS = -dynamiclib -install_name $(PREFIX)/lib/libkettle.$(SHARED_EXT)
+else
+SHARED_EXT = so
+SHARED_FLAGS = -shared -Wl,-soname,libkettle.$(SHARED_EXT)
+endif
+SHARED_LIB = $(BUILD)/libkettle.$(SHARED_EXT)
+SHARED_OBJS = $(patsubst %,$(BUILD)/shared/%.o,$(CORE) $(POSIX) $(COMPONENTS))
+
+.PHONY: all core shared examples pieces test test-pty test-cxx amalgamate test-amalgamation check sanitize bench install uninstall clean
 all: $(LIB)
 core: $(BUILD)/libkettle-core.a
+shared: $(SHARED_LIB)
 examples: $(EXAMPLES)
 $(BUILD):
 	mkdir -p $@
 $(BUILD)/%.o: src/kettle/%.c $(HEADERS) | $(BUILD)
 	$(CC) $(FLAGS) -c $< -o $@
+$(BUILD)/shared:
+	mkdir -p $@
+$(BUILD)/shared/%.o: src/kettle/%.c $(HEADERS) | $(BUILD)/shared
+	$(CC) $(FLAGS) -fPIC -c $< -o $@
+$(SHARED_LIB): $(SHARED_OBJS)
+	$(CC) $(SHARED_FLAGS) $^ -o $@
 $(LIB): $(call objects,$(CORE) $(POSIX) $(COMPONENTS))
 $(BUILD)/libkettle-core.a: $(call objects,$(CORE))
 $(LIB) $(BUILD)/libkettle-core.a:
@@ -80,6 +99,19 @@ $(BUILD)/pieces/%.c: docs/pieces.md
 $(BUILD)/pieces/%: $(BUILD)/pieces/%.c $(LIB)
 	$(CC) $(FLAGS) $^ -o $@
 
+test-cxx:
+	@set -e; for h in $(PUBLIC_HEADERS); do \
+		$(CXX) -std=c++17 -Wall -Wextra $(WERROR) -pedantic -Isrc -Isrc/kettle -x c++ -fsyntax-only $$h; \
+	done; echo "ok   c++17 public headers"
+
+amalgamate:
+	sh scripts/amalgamate.sh $(BUILD)/amalgamation
+
+test-amalgamation: amalgamate
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra $(WERROR) -pedantic -I$(BUILD)/amalgamation -c $(BUILD)/amalgamation/kettle_core.c -o $(BUILD)/amalgamation/kettle_core.o
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c99 -Wall -Wextra $(WERROR) -pedantic -I$(BUILD)/amalgamation -c $(BUILD)/amalgamation/kettle.c -o $(BUILD)/amalgamation/kettle.o
+	@echo "ok   amalgamation (kettle_core.c + kettle.c)"
+
 test: $(TEST_BINS)
 	@set -e; for test in $^; do $$test > $$test.log 2>&1 || { cat $$test.log; echo "FAIL $$test"; exit 1; }; \
 		echo "ok   $${test##*/}"; done
@@ -107,6 +139,7 @@ install: $(LIB)
 	cp LICENSE src/kettle/UNICODE-LICENSE.txt "$(DESTDIR)$(PREFIX)/share/licenses/kettle/"
 	printf '%s\n' 'prefix=$(PREFIX)' '' 'Name: kettle' 'Description: Terminal applications in plain C' \
 		'Version: $(VERSION)' 'Cflags: -I$${prefix}/include' 'Libs: -L$${prefix}/lib -lkettle' \
+		'Libs.private: -lm' \
 		> "$(DESTDIR)$(PREFIX)/lib/pkgconfig/kettle.pc"
 uninstall:
 	rm -rf "$(DESTDIR)$(PREFIX)/include/kettle" "$(DESTDIR)$(PREFIX)/share/licenses/kettle"

@@ -5,6 +5,10 @@
  * it is drawn, so nothing is kept between frames. */
 #include "kettle.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Draws `text` wrapped to the area's width, from its row `first` on, and
  * returns how many rows it takes in all; a NULL canvas only counts them.
  *
@@ -30,4 +34,8 @@ void kt_code_line(struct kt_canvas *canvas, struct kt_rect area, const char *tex
  * there. The time it takes grows with the text shown, not with the rows. */
 void kt_code_rows(struct kt_canvas *canvas, struct kt_rect area, const char *text, size_t length, const char *language);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif

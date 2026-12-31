@@ -177,7 +177,7 @@ static void signals_restore(struct kt_posix *b) {
     }
 }
 
-static unsigned signals_take(void) {
+static unsigned posix_signals_take(void) {
     unsigned taken = 0;
     size_t i;
     for (i = 0; i < WAKE_COUNT; i++) if (caught[i]) { caught[i] = 0; taken |= wake_bits[i]; }
@@ -342,7 +342,7 @@ static bool posix_wait(void *context, struct pollfd *fds, size_t count, int time
     b->input_events = fds[0].revents;
     ready->input = fds[0].revents != 0;
     ready->starved = false;
-    ready->signals = signals_take();
+    ready->signals = posix_signals_take();
     return true;
 }
 
@@ -397,6 +397,9 @@ void kt_session_kill(pid_t session) {
             (void)kill((pid_t)pid, SIGKILL);
     }
     (void)closedir(directory);
+#elif defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+    (void)kill(-session, SIGKILL);
+    (void)kill(session, SIGKILL);
 #else
     (void)session;
 #endif

@@ -7,6 +7,10 @@
 #include <stdio.h>
 #include "style.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Caller owns all storage and strings. No allocation, terminal modes, input,
  * environment, clock, subprocesses, or application state inside this library. */
 #define KT_COMBINING_MAX 3
@@ -167,7 +171,7 @@ struct kt_presenter {
     struct kt_cell *previous;
     size_t capacity;
     int width, height;
-    bool valid, overwrite;
+    bool valid, overwrite, inline_mode;
     struct kt_paint paint;
 };
 bool kt_present_init(struct kt_presenter *p, struct kt_cell *previous, size_t capacity);
@@ -190,4 +194,8 @@ void kt_graph(struct kt_canvas *canvas, struct kt_rect area, const struct kt_nod
               size_t node_count, const struct kt_edge *edges, size_t edge_count,
               const struct kt_graph_layout *layout, int pan_x, int pan_y, size_t selected);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif

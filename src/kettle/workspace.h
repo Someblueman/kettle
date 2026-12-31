@@ -2,6 +2,10 @@
 #define KT_WORKSPACE_H
 #include "kettle.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define KT_PANES_MAX 32
 /* Split axes describe the divider: COLUMNS is a vertical divider. */
 enum kt_split { KT_LEAF, KT_COLUMNS, KT_ROWS };
@@ -33,4 +37,8 @@ bool kt_workspace_press(struct kt_workspace *w, int x, int y);
 bool kt_workspace_motion(struct kt_workspace *w, int x, int y);
 void kt_workspace_release(struct kt_workspace *w);
 void kt_workspace_scroll(struct kt_workspace *w, int delta, size_t maximum);
+
+#ifdef __cplusplus
+}
+#endif
 #endif

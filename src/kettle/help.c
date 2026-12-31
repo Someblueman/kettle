@@ -20,7 +20,7 @@ struct entry {
 };
 struct entries { struct entry items[ENTRIES]; size_t count; };
 
-static bool listed(const struct kt_binding *b, uint32_t scope) {
+static bool help_listed(const struct kt_binding *b, uint32_t scope) {
     return (b->scope & scope) && b->label && b->label[0] && b->chord_count > 0;
 }
 
@@ -33,7 +33,7 @@ static bool joins(const struct entries *e, const struct kt_binding *b) {
     return last->first + last->span == b && !strcmp(last->first->label, b->label);
 }
 
-static void add(struct entries *e, const struct kt_binding *b) {
+static void help_add(struct entries *e, const struct kt_binding *b) {
     struct entry *entry;
     if (joins(e, b)) {
         entry = &e->items[e->count - 1];
@@ -49,19 +49,19 @@ static void add(struct entries *e, const struct kt_binding *b) {
     entry->priority = b->priority;
 }
 
-static void collect(struct entries *e, const struct kt_help_source *sources, size_t count) {
+static void help_collect(struct entries *e, const struct kt_help_source *sources, size_t count) {
     size_t s, i;
     e->count = 0;
     for (s = 0; s < count; s++)
         for (i = 0; i < sources[s].count; i++)
-            if (listed(&sources[s].bindings[i], sources[s].scope)) add(e, &sources[s].bindings[i]);
+            if (help_listed(&sources[s].bindings[i], sources[s].scope)) help_add(e, &sources[s].bindings[i]);
 }
 
 /* ---- key text ----------------------------------------------------------- */
 
 struct text { char *out; size_t capacity, used; };
 
-static void append(struct text *t, const char *piece) {
+static void help_append(struct text *t, const char *piece) {
     size_t n = strlen(piece);
     if (t->used + n >= t->capacity) return;
     memcpy(t->out + t->used, piece, n + 1);
@@ -71,7 +71,7 @@ static void append(struct text *t, const char *piece) {
 static void append_chord(struct text *t, const struct kt_chord *chord) {
     char hint[48];
     (void)kt_chord_hint(chord, hint, sizeof(hint));
-    append(t, hint);
+    help_append(t, hint);
 }
 
 /* Chord `c` of every binding in the entry: "a/b", or "first–last" for
@@ -82,12 +82,12 @@ static bool chord_set(struct text *t, const struct entry *e, unsigned c) {
         if (e->first[i].chord_count <= c) return false;
     if (e->span > 2) {
         append_chord(t, &e->first[0].chords[c]);
-        append(t, "\xe2\x80\x93");
+        help_append(t, "\xe2\x80\x93");
         append_chord(t, &e->first[e->span - 1].chords[c]);
         return true;
     }
     for (i = 0; i < e->span; i++) {
-        if (i) append(t, "/");
+        if (i) help_append(t, "/");
         append_chord(t, &e->first[i].chords[c]);
     }
     return true;
@@ -106,7 +106,7 @@ static void entry_keys(struct entry *e, bool every) {
     first = t.used;
     for (c = 1; every && c < KT_BINDING_CHORDS; c++) {
         size_t mark = t.used;
-        append(&t, "  ");
+        help_append(&t, "  ");
         if (!chord_set(&t, e, c)) { t.used = mark; e->keys[mark] = '\0'; }
     }
     if (kt_text_width(e->keys) > KEY_LIMIT) e->keys[first] = '\0';
@@ -121,7 +121,7 @@ static void all_keys(struct entries *e, bool every) {
 
 /* ---- the short form ----------------------------------------------------- */
 
-struct line {
+struct help_line {
     bool shown[ENTRIES];
     int separator, more, width;
     bool dropped;
@@ -129,7 +129,7 @@ struct line {
 
 static int entry_width(const struct entry *e) { return e->key_width + 1 + e->label_width; }
 
-static int line_width(const struct entries *e, const struct line *l) {
+static int help_line_width(const struct entries *e, const struct help_line *l) {
     int width = 0, items = 0;
     size_t i;
     for (i = 0; i < e->count; i++) {
@@ -143,7 +143,7 @@ static int line_width(const struct entries *e, const struct line *l) {
 
 /* The shown entry to drop next: the toggle itself, else the lowest
  * priority, the latest among equals. */
-static size_t victim(const struct entries *e, const struct line *l, const struct kt_binding *toggle) {
+static size_t victim(const struct entries *e, const struct help_line *l, const struct kt_binding *toggle) {
     size_t i, worst = KT_NONE;
     for (i = 0; i < e->count; i++) {
         if (!l->shown[i]) continue;
@@ -153,11 +153,11 @@ static size_t victim(const struct entries *e, const struct line *l, const struct
     return worst;
 }
 
-static void fit_line(const struct entries *e, struct line *l, const struct kt_binding *toggle) {
+static void fit_line(const struct entries *e, struct help_line *l, const struct kt_binding *toggle) {
     size_t i;
     for (i = 0; i < e->count; i++) l->shown[i] = e->items[i].priority >= 0;
     l->dropped = false;
-    while (line_width(e, l) > l->width) {
+    while (help_line_width(e, l) > l->width) {
         size_t drop = victim(e, l, toggle);
         if (drop == KT_NONE) break;
         l->shown[drop] = false;
@@ -185,12 +185,12 @@ static void run_entry(struct runs *r, const char *keys, const char *label, const
 int kt_help_line(struct kt_canvas *canvas, struct kt_rect area, const struct kt_help_source *sources, size_t count,
                  const struct kt_binding *toggle, const char *more, const struct kt_help_style *style) {
     struct entries e;
-    struct line l;
+    struct help_line l;
     struct runs r;
     char toggle_keys[48] = "";
     const char *separator = canvas->unicode ? " \xe2\x80\xa2 " : " | ";
     size_t i;
-    collect(&e, sources, count);
+    help_collect(&e, sources, count);
     all_keys(&e, false);
     if (toggle && toggle->chord_count) (void)kt_chord_hint(&toggle->chords[0], toggle_keys, sizeof(toggle_keys));
     if (!more) more = "more";
@@ -201,7 +201,7 @@ int kt_help_line(struct kt_canvas *canvas, struct kt_rect area, const struct kt_
     r.count = 0;
     for (i = 0; i < e.count; i++)
         if (l.shown[i]) run_entry(&r, e.items[i].keys, e.items[i].first->label, separator, style);
-    if (l.dropped && l.more && line_width(&e, &l) <= l.width) run_entry(&r, toggle_keys, more, separator, style);
+    if (l.dropped && l.more && help_line_width(&e, &l) <= l.width) run_entry(&r, toggle_keys, more, separator, style);
     return r.count ? kt_spans(canvas, area, r.spans, r.count) : 0;
 }
 
@@ -247,7 +247,7 @@ static int group_rows(size_t entries, int columns) { return (int)((entries + (si
 struct full { struct entries e; struct groups g; struct columns c; };
 
 static void full_layout(struct full *f, const struct kt_help *help, int width) {
-    collect(&f->e, help->sources, help->count);
+    help_collect(&f->e, help->sources, help->count);
     all_keys(&f->e, true);
     group_names(&f->e, &f->g);
     f->c = measure_columns(&f->e, width);

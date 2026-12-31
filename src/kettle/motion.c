@@ -10,7 +10,7 @@ void kt_motion_init(struct kt_motion *m, uint64_t tag) {
     m->enabled = true;
 }
 
-static void sync(struct kt_motion *m, struct kt_cmds *cmds) {
+static void motion_sync(struct kt_motion *m, struct kt_cmds *cmds) {
     bool wanted = m->enabled && m->wanted;
     if (wanted && !m->timer) m->timer = kt_cmd_timer(cmds, m->tag, m->interval_ms, m->interval_ms);
     if (!wanted && m->timer) {
@@ -19,8 +19,8 @@ static void sync(struct kt_motion *m, struct kt_cmds *cmds) {
     }
 }
 
-void kt_motion_want(struct kt_motion *m, bool wanted, struct kt_cmds *cmds) { m->wanted = wanted; sync(m, cmds); }
-void kt_motion_enable(struct kt_motion *m, bool enabled, struct kt_cmds *cmds) { m->enabled = enabled; sync(m, cmds); }
+void kt_motion_want(struct kt_motion *m, bool wanted, struct kt_cmds *cmds) { m->wanted = wanted; motion_sync(m, cmds); }
+void kt_motion_enable(struct kt_motion *m, bool enabled, struct kt_cmds *cmds) { m->enabled = enabled; motion_sync(m, cmds); }
 
 bool kt_motion_update(struct kt_motion *m, const struct kt_msg *msg) {
     if (msg->type != KT_MSG_TIMER || msg->tag != m->tag || !m->timer || msg->u.timer.id != m->timer) return false;

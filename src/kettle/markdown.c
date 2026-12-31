@@ -86,8 +86,8 @@ static struct range paragraph(struct range line) {
 /* What the open markers say about the text now. */
 struct inline_state {
     struct kt_style base;
-    bool bold, italic, code;
-    const char *no_close[5]; /* *, **, _, __, ` known unmatched through here */
+    bool bold, italic, code, strike;
+    const char *no_close[6]; /* *, **, _, __, `, ~~ known unmatched through here */
 };
 
 static struct kt_style look(const struct inline_state *s) {
@@ -95,6 +95,7 @@ static struct kt_style look(const struct inline_state *s) {
     if (s->code) style.fg = KT_COLOR_ACCENT;
     if (s->bold) style.attrs |= KT_BOLD;
     if (s->italic) style.attrs |= KT_ITALIC;
+    if (s->strike) style.attrs |= KT_STRIKETHROUGH;
     return style;
 }
 
@@ -109,13 +110,14 @@ static bool closes(const char *from, const char *end, const char *mark, size_t n
 static int marker_slot(char c, size_t n) {
     if (c == '*') return n == 2 ? 1 : 0;
     if (c == '_') return n == 2 ? 3 : 2;
+    if (c == '~') return 5;
     return 4;
 }
 
 /* The state a marker of `n` bytes flips, or NULL when it is only text: an
  * opening one must have text after it and its partner later on. */
 static bool *flipped(struct inline_state *s, struct range r, const char *start, size_t n) {
-    bool *state = *r.at == '`' ? &s->code : n == 2 ? &s->bold : &s->italic;
+    bool *state = *r.at == '`' ? &s->code : *r.at == '~' ? &s->strike : n == 2 ? &s->bold : &s->italic;
     int slot;
     if (*state) return state;
     if (r.at + n >= r.end || gap(r.at[n])) return NULL;
@@ -134,8 +136,11 @@ static bool *flipped(struct inline_state *s, struct range r, const char *start, 
 static size_t take_marker(struct inline_state *s, struct range r, const char *start) {
     size_t n = 1;
     bool *state;
-    if (!strchr("*_`", *r.at) || (s->code && *r.at != '`')) return 0;
-    if (*r.at != '`' && r.at + 1 < r.end && r.at[1] == *r.at) n = 2;
+    if (!strchr("*_`~", *r.at) || (s->code && *r.at != '`')) return 0;
+    if (*r.at == '~') {
+        if (r.at + 1 >= r.end || r.at[1] != '~') return 0;
+        n = 2;
+    } else if (*r.at != '`' && r.at + 1 < r.end && r.at[1] == *r.at) n = 2;
     if (!(state = flipped(s, r, start, n))) return 0;
     *state = !*state;
     return n;
@@ -148,7 +153,7 @@ static int step(const struct page *p, struct inline_state *s, struct range *r, c
     size_t n = take_marker(s, *r, start);
     int width;
     if (n) { r->at += n; return 0; }
-    if (*r->at == '\\' && !s->code && r->at + 1 < r->end && strchr("\\`*_#-+.![](){}<>|", r->at[1])) r->at++;
+    if (*r->at == '\\' && !s->code && r->at + 1 < r->end && strchr("\\`*_~#-+.![](){}<>|", r->at[1])) r->at++;
     n = kt_utf8_decode(r->at, (size_t)(r->end - r->at), &cp);
     r->at += n ? n : 1;
     if (y >= 0) width = kt_put_scalar(p->canvas, (struct kt_rect){p->area.x, y, p->area.width, 1}, p->area.x + x, cp, look(s));
@@ -171,7 +176,7 @@ static int draw_word(struct page *p, struct inline_state *s, struct range *r, co
         uint32_t cp;
         int width, y;
         if (n) { r->at += n; continue; }
-        if (*r->at == '\\' && !s->code && r->at + 1 < r->end && strchr("\\`*_#-+.![](){}<>|", r->at[1])) r->at++;
+        if (*r->at == '\\' && !s->code && r->at + 1 < r->end && strchr("\\`*_~#-+.![](){}<>|", r->at[1])) r->at++;
         n = kt_utf8_decode(r->at, (size_t)(r->end - r->at), &cp);
         r->at += n ? n : 1;
         width = kt_codepoint_width(cp);
@@ -191,7 +196,7 @@ static int draw_word(struct page *p, struct inline_state *s, struct range *r, co
 /* Lays out a range from column `x` of the current row, later rows from
  * `indent`; ends on the row after it. */
 static void flow(struct page *p, struct range r, int x, int indent, struct kt_style base) {
-    struct inline_state s = {base, false, false, false, {NULL}};
+    struct inline_state s = {base, false, false, false, false, {NULL}};
     const char *start = r.at;
     bool fresh = true;           /* nothing on this row yet */
     if (indent > p->area.width / 2) indent = p->area.width / 2;

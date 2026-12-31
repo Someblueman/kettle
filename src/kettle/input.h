@@ -2,6 +2,10 @@
 #define KT_INPUT_H
 #include "kettle.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 enum kt_event_type { KT_KEY, KT_MOUSE, KT_PASTE, KT_PASTE_BEGIN, KT_PASTE_END };
 /* Keys that are not a Unicode scalar. KT_KEY_SEQUENCE is a complete escape
  * sequence the decoder does not name; its bytes say what it was. */
@@ -47,4 +51,8 @@ bool kt_input_flush(struct kt_input *input, struct kt_event *event);
 bool kt_event_is(const struct kt_event *event, uint32_t key, unsigned mods);
 /* A key event that types a character: a printable scalar without Ctrl or Alt. */
 bool kt_event_text(const struct kt_event *event);
+
+#ifdef __cplusplus
+}
+#endif
 #endif

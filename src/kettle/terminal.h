@@ -2,6 +2,10 @@
 #define KT_TERMINAL_H
 #include "kettle.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct kt_screen {
     struct kt_canvas canvas;
     int x, y, saved_x, saved_y, top, bottom, row_start;
@@ -49,4 +53,8 @@ void kt_term_draw(const struct kt_terminal_model *term, struct kt_canvas *surfac
 /* Optional protocol replies (device status/attributes). Caller drains and sends
  * these only to this terminal's child; no response is written to the outer TTY. */
 size_t kt_term_take_reply(struct kt_terminal_model *term, char *out, size_t capacity);
+
+#ifdef __cplusplus
+}
+#endif
 #endif

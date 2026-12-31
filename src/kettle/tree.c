@@ -1,7 +1,7 @@
 #include "tree.h"
 #include <limits.h>
 
-static bool visible(const struct kt_tree *t, size_t target) {
+static bool tree_visible(const struct kt_tree *t, size_t target) {
     unsigned depth = t->nodes[target].depth;
     while (target && depth) {
         target--;
@@ -33,7 +33,7 @@ void kt_tree_move(struct kt_tree *t, int direction) {
     for (;;) {
         if (direction < 0) { if (!next) return; next--; }
         else { if (next + 1 == t->count) return; next++; }
-        if (visible(t, next)) { t->selected = next; return; }
+        if (tree_visible(t, next)) { t->selected = next; return; }
     }
 }
 
@@ -52,7 +52,7 @@ void kt_tree_expand(struct kt_tree *t, bool expand) {
  * shows as the nearest visible row before it. */
 static size_t shown_selection(const struct kt_tree *t) {
     size_t selected = t->selected < t->count ? t->selected : 0;
-    while (selected && !visible(t, selected)) selected--;
+    while (selected && !tree_visible(t, selected)) selected--;
     return selected;
 }
 

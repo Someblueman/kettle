@@ -12,10 +12,12 @@ void kt_term_sgr(struct kt_terminal_model *t) {
         else if (p == 3) t->pen.attributes |= KT_ITALIC;
         else if (p == 4) t->pen.attributes |= KT_UNDERLINE;
         else if (p == 7) t->pen.attributes |= KT_REVERSE;
+        else if (p == 9) t->pen.attributes |= KT_STRIKETHROUGH;
         else if (p == 22) t->pen.attributes &= ~(unsigned)(KT_BOLD | KT_DIM);
         else if (p == 23) t->pen.attributes &= ~(unsigned)KT_ITALIC;
         else if (p == 24) t->pen.attributes &= ~(unsigned)KT_UNDERLINE;
         else if (p == 27) t->pen.attributes &= ~(unsigned)KT_REVERSE;
+        else if (p == 29) t->pen.attributes &= ~(unsigned)KT_STRIKETHROUGH;
         else if (p == 39) t->pen.foreground = KT_DEFAULT;
         else if (p == 49) t->pen.background = KT_DEFAULT;
         else if (p >= 30 && p <= 37) t->pen.foreground = KT_INDEX(p - 30);

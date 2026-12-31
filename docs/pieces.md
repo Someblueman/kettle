@@ -330,7 +330,6 @@ static void perform(struct model *m, const struct kt_binding *binding, struct kt
 
 static bool update(void *model, const struct kt_msg *msg, struct kt_cmds *cmds) {
     struct model *m = model;
-    struct kt_keymap map = {(struct kt_binding *)(uintptr_t)keys, ACTIONS};
     const struct kt_binding *binding;
     if (msg->type == KT_MSG_RESIZE)
         kt_modals_place(&m->modals, (struct kt_rect){0, 0, msg->u.resize.columns, msg->u.resize.rows});
@@ -343,7 +342,8 @@ static bool update(void *model, const struct kt_msg *msg, struct kt_cmds *cmds) 
     default: return true;
     }
     if (msg->type == KT_MSG_KEY &&
-        kt_keymap_feed(&map, &m->chord, KT_SCOPE_ALL, &msg->u.event, &binding) == KT_KEY_ACTION) perform(m, binding, cmds);
+        kt_bindings_feed(keys, ACTIONS, &m->chord, KT_SCOPE_ALL, &msg->u.event, &binding) == KT_KEY_ACTION)
+        perform(m, binding, cmds);
     return false;
 }
 

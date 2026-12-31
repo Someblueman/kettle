@@ -14,6 +14,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* ---- colours ------------------------------------------------------------ */
 
 /* One of: the terminal's own colour (KT_DEFAULT, which is zero), a 24-bit
@@ -46,12 +50,17 @@ enum kt_attributes { KT_BOLD = 1, KT_DIM = 2, KT_ITALIC = 4, KT_UNDERLINE = 8, K
      * it. When it is painted its background darkens and its text moves towards
      * that background, whatever colours it has, so it stays readable but no
      * longer competes. Where the colours are the terminal's own it is dim. */
-    KT_SHADE = 32 };
+    KT_SHADE = 32,
+    KT_STRIKETHROUGH = 64 };
 
 /* A value: build one where it is used, pass it to any drawing function. The
  * zero style is the terminal's default colours with no attributes. */
 struct kt_style { kt_color fg, bg; unsigned attrs; };
+#ifdef __cplusplus
+#define KT_STYLE(fg, bg, attrs) (kt_style{(fg), (bg), (unsigned)(attrs)})
+#else
 #define KT_STYLE(fg, bg, attrs) ((struct kt_style){(fg), (bg), (unsigned)(attrs)})
+#endif
 /* Text over whatever surface is already there. */
 #define KT_INK(fg, attrs) KT_STYLE((fg), KT_KEEP, (attrs))
 bool kt_style_equal(struct kt_style a, struct kt_style b);
@@ -177,4 +186,8 @@ struct kt_style kt_style_resolve(struct kt_style style, const struct kt_paint *p
 #define KT_SGR_MAX 64
 size_t kt_sgr(char out[KT_SGR_MAX], const struct kt_style *from, struct kt_style to);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif

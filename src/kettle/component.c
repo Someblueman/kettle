@@ -8,7 +8,7 @@
 
 /* ---- paragraphs --------------------------------------------------------- */
 
-static bool blank(char c) { return c == ' ' || c == '\t'; }
+static bool ui_blank(char c) { return c == ' ' || c == '\t'; }
 
 /* The end of the next row of a line `length` bytes long: the last blank
  * that keeps it within `width`, or a cut between cells for a long word. At
@@ -16,7 +16,7 @@ static bool blank(char c) { return c == ' ' || c == '\t'; }
 static size_t row_end(const char *text, size_t length, int width, size_t *next) {
     size_t fit = kt_text_fit(text, length, width, NULL), end = fit;
     if (fit >= length) { *next = length; return length; }
-    while (end > 0 && !blank(text[end])) end--;
+    while (end > 0 && !ui_blank(text[end])) end--;
     if (end == 0) {
         size_t one = kt_text_fit(text, length, 2, NULL);
         end = fit ? fit : (one ? one : 1);
@@ -24,8 +24,8 @@ static size_t row_end(const char *text, size_t length, int width, size_t *next) 
         return end;
     }
     *next = end;
-    while (*next < length && blank(text[*next])) (*next)++;
-    while (end > 0 && blank(text[end - 1])) end--;
+    while (*next < length && ui_blank(text[*next])) (*next)++;
+    while (end > 0 && ui_blank(text[end - 1])) end--;
     return end;
 }
 
@@ -85,15 +85,11 @@ int kt_paragraph(struct kt_canvas *canvas, struct kt_rect area, const char *text
 
 int kt_ui_action(const struct kt_binding *keys, size_t count, struct kt_keymap_state *chord, uint32_t scope,
                  const struct kt_msg *msg, bool *consumed) {
-    struct kt_keymap map;
     const struct kt_binding *matched = NULL;
     enum kt_key_match match;
     *consumed = false;
     if (msg->type != KT_MSG_KEY) return -1;
-    /* The table is only read; kt_keymap names it without const. */
-    map.bindings = (struct kt_binding *)(uintptr_t)keys;
-    map.count = count;
-    match = kt_keymap_feed(&map, chord, scope, &msg->u.event, &matched);
+    match = kt_bindings_feed(keys, count, chord, scope, &msg->u.event, &matched);
     *consumed = match != KT_KEY_UNBOUND;
     return match == KT_KEY_ACTION && matched ? (int)matched->action : -1;
 }

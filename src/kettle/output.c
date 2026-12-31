@@ -140,7 +140,7 @@ static struct kt_style resolve_fast(struct kt_pen *pen, struct kt_style style) {
             out.fg = pen->tokens[fi].color;
             out.bg = pen->tokens[bi].color;
             out.attrs = (style.attrs | pen->tokens[fi].attrs | pen->tokens[bi].attrs) &
-                        (unsigned)(KT_BOLD | KT_DIM | KT_ITALIC | KT_UNDERLINE | KT_REVERSE);
+                        (unsigned)(KT_BOLD | KT_DIM | KT_ITALIC | KT_UNDERLINE | KT_REVERSE | KT_STRIKETHROUGH);
             return out;
         }
     }

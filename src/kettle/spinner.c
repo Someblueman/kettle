@@ -22,7 +22,7 @@ void kt_spinner_init(struct kt_spinner *s, uint64_t tag) {
 }
 
 /* The timer exists exactly while the spinner runs and is shown. */
-static void sync(struct kt_spinner *s, struct kt_cmds *cmds) {
+static void spinner_sync(struct kt_spinner *s, struct kt_cmds *cmds) {
     bool wanted = s->running && s->visible;
     if (wanted && !s->timer) s->timer = kt_cmd_timer(cmds, s->tag, s->interval_ms, s->interval_ms);
     if (!wanted && s->timer) {
@@ -31,9 +31,9 @@ static void sync(struct kt_spinner *s, struct kt_cmds *cmds) {
     }
 }
 
-void kt_spinner_start(struct kt_spinner *s, struct kt_cmds *cmds) { s->running = true; sync(s, cmds); }
-void kt_spinner_stop(struct kt_spinner *s, struct kt_cmds *cmds) { s->running = false; sync(s, cmds); }
-void kt_spinner_show(struct kt_spinner *s, bool visible, struct kt_cmds *cmds) { s->visible = visible; sync(s, cmds); }
+void kt_spinner_start(struct kt_spinner *s, struct kt_cmds *cmds) { s->running = true; spinner_sync(s, cmds); }
+void kt_spinner_stop(struct kt_spinner *s, struct kt_cmds *cmds) { s->running = false; spinner_sync(s, cmds); }
+void kt_spinner_show(struct kt_spinner *s, bool visible, struct kt_cmds *cmds) { s->visible = visible; spinner_sync(s, cmds); }
 
 enum kt_spinner_result kt_spinner_update(struct kt_spinner *s, const struct kt_msg *msg, struct kt_cmds *cmds) {
     (void)cmds;

@@ -39,7 +39,7 @@ static size_t finish(struct writer *w) {
     return w->length;
 }
 
-static bool blank(char c) { return c == ' ' || c == '\t'; }
+static bool km_blank(char c) { return c == ' ' || c == '\t'; }
 static uint32_t lower(uint32_t c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; }
 static uint32_t upper(uint32_t c) { return c >= 'a' && c <= 'z' ? c - ('a' - 'A') : c; }
 static bool letter(uint32_t c) { return lower(c) >= 'a' && lower(c) <= 'z'; }
@@ -54,8 +54,8 @@ static bool same_word(const char *text, size_t length, const char *word) {
 }
 
 static void trim(const char **text, size_t *length) {
-    while (*length && (blank(**text) || **text == '\r')) { (*text)++; (*length)--; }
-    while (*length && (blank((*text)[*length - 1]) || (*text)[*length - 1] == '\r')) (*length)--;
+    while (*length && (km_blank(**text) || **text == '\r')) { (*text)++; (*length)--; }
+    while (*length && (km_blank((*text)[*length - 1]) || (*text)[*length - 1] == '\r')) (*length)--;
 }
 
 /* Consumes one "modifier+" or "modifier-" prefix that leaves a key behind. */
@@ -139,9 +139,9 @@ static bool parse_keystroke(const char *text, size_t length, struct kt_keystroke
 /* The next blank-separated word at or after *at; false at the end. */
 static bool next_word(const char *text, size_t length, size_t *at, const char **word, size_t *word_length) {
     size_t i = *at, start;
-    while (i < length && blank(text[i])) i++;
+    while (i < length && km_blank(text[i])) i++;
     start = i;
-    while (i < length && !blank(text[i])) i++;
+    while (i < length && !km_blank(text[i])) i++;
     *at = i; *word = text + start; *word_length = i - start;
     return i > start;
 }
@@ -259,13 +259,13 @@ void kt_keymap_reset(struct kt_keymap_state *state) { memset(state, 0, sizeof(*s
 
 /* The first live binding whose chord is exactly attempt, and whether any live
  * chord continues beyond it. */
-static const struct kt_binding *search(const struct kt_keymap *map, uint32_t scope,
+static const struct kt_binding *search(const struct kt_binding *bindings, size_t count, uint32_t scope,
                                        const struct kt_chord *attempt, bool *longer) {
     const struct kt_binding *exact = NULL;
     size_t i;
     unsigned c;
-    for (i = 0; i < map->count; i++) {
-        const struct kt_binding *b = &map->bindings[i];
+    for (i = 0; i < count; i++) {
+        const struct kt_binding *b = &bindings[i];
         if (!(b->scope & scope)) continue;
         for (c = 0; c < b->chord_count && c < KT_BINDING_CHORDS; c++) {
             if (kt_chord_extends(&b->chords[c], attempt)) *longer = true;
@@ -275,8 +275,9 @@ static const struct kt_binding *search(const struct kt_keymap *map, uint32_t sco
     return exact;
 }
 
-enum kt_key_match kt_keymap_feed(const struct kt_keymap *map, struct kt_keymap_state *state, uint32_t scope,
-                                 const struct kt_event *event, const struct kt_binding **matched) {
+enum kt_key_match kt_bindings_feed(const struct kt_binding *bindings, size_t count,
+                                   struct kt_keymap_state *state, uint32_t scope,
+                                   const struct kt_event *event, const struct kt_binding **matched) {
     struct kt_chord attempt;
     const struct kt_binding *exact;
     bool longer = false;
@@ -287,7 +288,7 @@ enum kt_key_match kt_keymap_feed(const struct kt_keymap *map, struct kt_keymap_s
     attempt.keys[attempt.count].key = event->key;
     attempt.keys[attempt.count].mods = event->mods;
     attempt.count++;
-    exact = search(map, scope, &attempt, &longer);
+    exact = search(bindings, count, scope, &attempt, &longer);
     if (exact) {
         state->pending.count = 0;
         if (matched) *matched = exact;
@@ -300,6 +301,19 @@ enum kt_key_match kt_keymap_feed(const struct kt_keymap *map, struct kt_keymap_s
     return KT_KEY_ABANDONED;
 }
 
+enum kt_key_match kt_keymap_feed(const struct kt_keymap *map, struct kt_keymap_state *state, uint32_t scope,
+                                 const struct kt_event *event, const struct kt_binding **matched) {
+    return kt_bindings_feed(map->bindings, map->count, state, scope, event, matched);
+}
+
+const struct kt_binding *kt_bindings_find(const struct kt_binding *bindings, size_t count, const char *name) {
+    size_t i, length = strlen(name);
+    for (i = 0; i < count; i++)
+        if (strlen(bindings[i].name) == length && !memcmp(bindings[i].name, name, length))
+            return &bindings[i];
+    return NULL;
+}
+
 static struct kt_binding *find(const struct kt_keymap *map, const char *name, size_t length) {
     size_t i;
     for (i = 0; i < map->count; i++)
@@ -309,7 +323,7 @@ static struct kt_binding *find(const struct kt_keymap *map, const char *name, si
 }
 
 const struct kt_binding *kt_keymap_find(const struct kt_keymap *map, const char *name) {
-    return find(map, name, strlen(name));
+    return kt_bindings_find(map->bindings, map->count, name);
 }
 
 /* Collects refused lines: the first is described, the rest are counted. */
@@ -424,27 +438,31 @@ static bool conflict(const struct kt_binding *a, const struct kt_chord *first,
 }
 
 /* Chord slot index of the table: its chord, or NULL when the slot is empty. */
-static const struct kt_chord *slot(const struct kt_keymap *map, size_t index, const struct kt_binding **owner) {
-    const struct kt_binding *b = &map->bindings[index / KT_BINDING_CHORDS];
+static const struct kt_chord *slot(const struct kt_binding *bindings, size_t index, const struct kt_binding **owner) {
+    const struct kt_binding *b = &bindings[index / KT_BINDING_CHORDS];
     *owner = b;
     return index % KT_BINDING_CHORDS < b->chord_count ? &b->chords[index % KT_BINDING_CHORDS] : NULL;
 }
 
-bool kt_keymap_check(const struct kt_keymap *map, char *error, size_t error_capacity) {
+bool kt_bindings_check(const struct kt_binding *bindings, size_t count, char *error, size_t error_capacity) {
     struct writer w = {error, error_capacity, 0, 0, false};
     const struct kt_binding *a, *b;
-    size_t slots = map->count * KT_BINDING_CHORDS, p, q;
+    size_t slots = count * KT_BINDING_CHORDS, p, q;
     if (error_capacity) error[0] = '\0';
     for (p = 0; p < slots; p++) {
-        const struct kt_chord *first = slot(map, p, &a);
+        const struct kt_chord *first = slot(bindings, p, &a);
         for (q = p + 1; first && q < slots; q++) {
-            const struct kt_chord *second = slot(map, q, &b);
+            const struct kt_chord *second = slot(bindings, q, &b);
             if (!second || !(a->scope & b->scope) || !conflict(a, first, b, second, &w)) continue;
             (void)finish(&w);
             return false;
         }
     }
     return true;
+}
+
+bool kt_keymap_check(const struct kt_keymap *map, char *error, size_t error_capacity) {
+    return kt_bindings_check(map->bindings, map->count, error, error_capacity);
 }
 
 size_t kt_binding_config(const struct kt_binding *binding, char *out, size_t capacity) {

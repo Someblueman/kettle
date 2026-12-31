@@ -2,6 +2,10 @@
 #define KT_KEYMAP_H
 #include "input.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* One table of bindings drives key matching, on-screen hints, help text and
  * user configuration. The caller owns every table and string; nothing here
  * allocates, reads files or keeps state outside the structures it is given. */
@@ -88,6 +92,14 @@ enum kt_key_match {
  * pending chord pending. Letters match by case. When the table holds both a
  * chord and a longer chord starting with it, the shorter one wins; use
  * kt_keymap_check to refuse such tables. matched may be NULL. */
+/* const-clean binding-table operations: take a read-only array directly with
+ * no cast. kt_keymap_feed, kt_keymap_find and kt_keymap_check delegate here. */
+enum kt_key_match kt_bindings_feed(const struct kt_binding *bindings, size_t count,
+                                   struct kt_keymap_state *state, uint32_t scope,
+                                   const struct kt_event *event, const struct kt_binding **matched);
+const struct kt_binding *kt_bindings_find(const struct kt_binding *bindings, size_t count, const char *name);
+bool kt_bindings_check(const struct kt_binding *bindings, size_t count, char *error, size_t error_capacity);
+
 enum kt_key_match kt_keymap_feed(const struct kt_keymap *map, struct kt_keymap_state *state, uint32_t scope,
                                  const struct kt_event *event, const struct kt_binding **matched);
 void kt_keymap_reset(struct kt_keymap_state *state);
@@ -109,4 +121,8 @@ bool kt_keymap_check(const struct kt_keymap *map, char *error, size_t error_capa
 /* One configuration line for a binding, without a newline: "name = chord,
  * chord" or "name = none". Returns the full length, as kt_chord_format does. */
 size_t kt_binding_config(const struct kt_binding *binding, char *out, size_t capacity);
+
+#ifdef __cplusplus
+}
+#endif
 #endif
