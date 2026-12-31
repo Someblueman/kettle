@@ -79,7 +79,9 @@ static size_t offered_count(const struct kt_textinput *t) {
 }
 
 const char *kt_textinput_suggestion(const struct kt_textinput *t) {
-    size_t i, n = offered_count(t), want;
+    size_t i, n, want;
+    if (t->mask) return NULL;
+    n = offered_count(t);
     if (!n || !t->length) return NULL;
     want = t->suggestion % n;
     for (i = 0; i < t->suggestion_count; i++) {
@@ -87,6 +89,13 @@ const char *kt_textinput_suggestion(const struct kt_textinput *t) {
         if (!want--) return t->suggestions[i];
     }
     return NULL;
+}
+
+static int ti_columns_of(const struct kt_textinput *t, size_t from, size_t to) {
+    const char *text = kt_textinput_value(t);
+    if (to <= from) return 0;
+    if (t->mask) return (int)scalars(text + from, to - from);
+    return kt_ui_columns(text, from, to);
 }
 
 static int prompt_width(const struct kt_textinput *t) { return t->prompt ? kt_text_width(t->prompt) : 0; }
@@ -100,6 +109,13 @@ static void keep_cursor_visible(struct kt_textinput *t) {
     if (t->offset > t->cursor) t->offset = t->cursor;
     if (room < 0) return;
     if (!room) { t->offset = t->cursor; return; }
+    if (t->mask) {
+        while (t->offset < t->cursor && ti_columns_of(t, t->offset, t->cursor) > room)
+            t->offset = kt_ui_after(text, t->length, t->offset);
+        while (t->offset && ti_columns_of(t, kt_ui_before(text, t->offset), t->length) <= room)
+            t->offset = kt_ui_before(text, t->offset);
+        return;
+    }
     /* For a long paste or End, skip the off-screen prefix in one pass.
      * A wide cell on the boundary may still need one more step. */
     if (t->cursor - t->offset > (size_t)room * 2) {
@@ -236,7 +252,7 @@ static enum kt_textinput_result ti_click(struct kt_textinput *t, int x) {
     int column = prompt_width(t);
     while (at < t->length) {
         size_t next = kt_ui_after(text, t->length, at);
-        int width = kt_ui_columns(text, at, next);
+        int width = ti_columns_of(t, at, next);
         if (x < column + width) break;
         column += width;
         at = next;
@@ -292,7 +308,7 @@ void kt_textinput_place(struct kt_textinput *t, struct kt_rect area) {
 
 bool kt_textinput_cursor(const struct kt_textinput *t, int *x, int *y) {
     if (!t->focused || t->area.height < 1 || text_room(t) < 0) return false;
-    *x = t->area.x + prompt_width(t) + kt_ui_columns(kt_textinput_value(t), t->offset, t->cursor);
+    *x = t->area.x + prompt_width(t) + ti_columns_of(t, t->offset, t->cursor);
     *y = t->area.y;
     return true;
 }
@@ -318,9 +334,18 @@ void kt_textinput_view(const struct kt_textinput *t, struct kt_canvas *canvas, s
                                          t->focused ? t->style.prompt_focused : t->style.prompt);
     row = (struct kt_rect){x, area.y, area.width - prompt, 1};
     if (!t->length && t->placeholder) (void)kt_text_aligned(canvas, row, t->placeholder, KT_ALIGN_LEFT, t->style.placeholder);
-    bytes = kt_text_fit(shown.text, t->length - t->offset, row.width, NULL);
-    (void)kt_spans_bytes(canvas, row, &shown, &bytes, 1);
-    cursor = x + kt_ui_columns(text, t->offset, t->cursor);
+    if (t->mask) {
+        size_t n = scalars(text + t->offset, t->length - t->offset), i;
+        uint32_t glyph = canvas->unicode ? t->mask : '*';
+        int room = area.width - prompt;
+        if (room < 0) room = 0;
+        if (n > (size_t)room) n = (size_t)room;
+        for (i = 0; i < n; i++) kt_put(canvas, x + (int)i, area.y, glyph, t->style.text);
+    } else {
+        bytes = kt_text_fit(shown.text, t->length - t->offset, row.width, NULL);
+        (void)kt_spans_bytes(canvas, row, &shown, &bytes, 1);
+    }
+    cursor = x + ti_columns_of(t, t->offset, t->cursor);
     draw_suggestion(t, canvas, area, cursor);
     if (t->focused && cursor < area.x + area.width)
         kt_restyle(canvas, (struct kt_rect){cursor, area.y, 1, 1}, t->style.cursor);

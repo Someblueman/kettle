@@ -6,7 +6,7 @@
  * blank row come first. */
 
 #define FIELDS KT_FORM_SCOPE_FIELDS
-#define ADJUST (KT_FORM_SCOPE_CHOICE | KT_FORM_SCOPE_TOGGLE)
+#define ADJUST (KT_FORM_SCOPE_CHOICE | KT_FORM_SCOPE_TOGGLE | KT_FORM_SCOPE_NUMBER)
 
 static const struct kt_binding form_keys[KT_FORM_ACTIONS] = {
     KT_UI_ROW(KT_FORM_NEXT, "form.next", "next field", FIELDS, NULL, 0, 2, KT_UI_CHORD(KT_KEY_TAB, 0),
@@ -24,6 +24,10 @@ static const struct kt_binding form_keys[KT_FORM_ACTIONS] = {
               KT_UI_NO_CHORD),
 };
 
+static bool form_is_text(const struct kt_field *field) {
+    return field && (field->kind == KT_FIELD_TEXT || field->kind == KT_FIELD_PASSWORD);
+}
+
 static bool framed(const struct kt_form *f) { return f->title != NULL; }
 static struct kt_rect form_inside_of(const struct kt_form *f, struct kt_rect area) {
     return framed(f) ? kt_rect_inset(area, 2, 3, 2, 3) : area;
@@ -36,6 +40,13 @@ static int body_rows(const struct kt_form *f, int width) {
 }
 static int field_rows(const struct kt_field *field) { return 2 + (has_note(field) ? 1 : 0); }
 
+static int form_total_rows(const struct kt_form *f, int width) {
+    int rows = body_rows(f, width);
+    size_t i;
+    for (i = 0; i < f->count; i++) rows += field_rows(&f->fields[i]) + (i ? 1 : 0);
+    return rows;
+}
+
 /* The rows of field `index` in the inside area: its label row first. */
 static struct kt_rect field_rect(const struct kt_form *f, struct kt_rect inside, size_t index) {
     struct kt_rect r = inside;
@@ -47,10 +58,29 @@ static struct kt_rect field_rect(const struct kt_form *f, struct kt_rect inside,
 }
 
 int kt_form_height(const struct kt_form *f, int width) {
-    int rows = body_rows(f, framed(f) ? width - 6 : width);
-    size_t i;
-    for (i = 0; i < f->count; i++) rows += field_rows(&f->fields[i]) + (i ? 1 : 0);
+    int rows = form_total_rows(f, framed(f) ? width - 6 : width);
     return rows + (framed(f) ? 4 : 0);
+}
+
+static void form_clamp_scroll(struct kt_form *f) {
+    struct kt_rect inside = form_inside_of(f, f->area);
+    int total = form_total_rows(f, inside.width);
+    int max_scroll = total > inside.height ? total - inside.height : 0;
+    if (f->scroll < 0) f->scroll = 0;
+    if (f->scroll > max_scroll) f->scroll = max_scroll;
+}
+
+static void form_reveal(struct kt_form *f) {
+    struct kt_rect inside = form_inside_of(f, f->area);
+    struct kt_rect r;
+    int top, bottom;
+    if (inside.height <= 0 || f->focus >= f->count) { form_clamp_scroll(f); return; }
+    r = field_rect(f, inside, f->focus);
+    top = r.y - inside.y;
+    bottom = top + r.height;
+    if (top < f->scroll) f->scroll = top;
+    else if (bottom > f->scroll + inside.height) f->scroll = bottom - inside.height;
+    form_clamp_scroll(f);
 }
 
 static const struct kt_field *focused(const struct kt_form *f) { return f->focus < f->count ? &f->fields[f->focus] : NULL; }
@@ -58,8 +88,11 @@ static const struct kt_field *focused(const struct kt_form *f) { return f->focus
 uint32_t kt_form_scope(const struct kt_form *f) {
     const struct kt_field *field = focused(f);
     uint32_t scope = FIELDS;
-    if (field && field->kind == KT_FIELD_CHOICE) scope |= KT_FORM_SCOPE_CHOICE;
-    if (field && field->kind == KT_FIELD_TOGGLE) scope |= KT_FORM_SCOPE_TOGGLE;
+    if (!field) return scope;
+    if (field->kind == KT_FIELD_CHOICE) scope |= KT_FORM_SCOPE_CHOICE;
+    else if (field->kind == KT_FIELD_TOGGLE) scope |= KT_FORM_SCOPE_TOGGLE;
+    else if (field->kind == KT_FIELD_NUMBER || field->kind == KT_FIELD_SLIDER) scope |= KT_FORM_SCOPE_NUMBER;
+    else if (field->kind == KT_FIELD_MULTI) scope |= KT_FORM_SCOPE_CHOICE | KT_FORM_SCOPE_TOGGLE;
     return scope;
 }
 
@@ -67,30 +100,47 @@ struct kt_keymap kt_form_keymap(struct kt_form *f) {
     return (struct kt_keymap){f->keys, KT_FORM_ACTIONS};
 }
 
-void kt_form_place(struct kt_form *f, struct kt_rect area) {
-    struct kt_rect inside = form_inside_of(f, area);
+static void form_sync_inputs(struct kt_form *f) {
+    struct kt_rect inside = form_inside_of(f, f->area);
+    int total = form_total_rows(f, inside.width);
     size_t i;
-    f->area = area;
+    if (total > inside.height && inside.width > 1) inside.width--;
     for (i = 0; i < f->count; i++) {
         struct kt_rect r = field_rect(f, inside, i);
-        if (f->fields[i].kind == KT_FIELD_TEXT && f->fields[i].input)
-            kt_textinput_place(f->fields[i].input, (struct kt_rect){r.x, r.y + 1, r.width, 1});
+        if (form_is_text(&f->fields[i]) && f->fields[i].input) {
+            if (f->fields[i].kind == KT_FIELD_PASSWORD && !f->fields[i].input->mask)
+                f->fields[i].input->mask = 0x2022U;
+            kt_textinput_place(f->fields[i].input, (struct kt_rect){r.x, r.y + 1 - f->scroll, r.width, 1});
+        }
     }
+}
+
+void kt_form_place(struct kt_form *f, struct kt_rect area) {
+    f->area = area;
+    form_reveal(f);
+    form_sync_inputs(f);
 }
 
 void kt_form_focus(struct kt_form *f, size_t index) {
     size_t i;
     if (index < f->count) f->focus = index;
     for (i = 0; i < f->count; i++)
-        if (f->fields[i].kind == KT_FIELD_TEXT && f->fields[i].input) f->fields[i].input->focused = i == f->focus;
+        if (form_is_text(&f->fields[i]) && f->fields[i].input) f->fields[i].input->focused = i == f->focus;
+    form_reveal(f);
+    form_sync_inputs(f);
 }
 
 void kt_form_init(struct kt_form *f, const char *title, struct kt_field *fields, size_t count) {
     struct kt_form_style *s = &f->style;
+    size_t i;
     memset(f, 0, sizeof(*f));
     f->title = title;
     f->fields = fields;
     f->count = count;
+    for (i = 0; i < count; i++) {
+        if (fields[i].kind == KT_FIELD_PASSWORD && fields[i].input && !fields[i].input->mask)
+            fields[i].input->mask = 0x2022U;
+    }
     s->border = KT_INK(KT_COLOR_ACCENT, 0);
     s->title = KT_INK(KT_COLOR_TEXT, KT_BOLD);
     s->label = KT_INK(KT_COLOR_MUTED, 0);
@@ -112,7 +162,7 @@ void kt_form_init(struct kt_form *f, const char *title, struct kt_field *fields,
 
 static void text_error(struct kt_field *field) {
     field->error[0] = '\0';
-    if (field->kind != KT_FIELD_TEXT || !field->input || field->input->valid) return;
+    if (!form_is_text(field) || !field->input || field->input->valid) return;
     snprintf(field->error, sizeof(field->error), "%s", field->input->error);
 }
 
@@ -128,7 +178,7 @@ bool kt_form_check(struct kt_form *f) {
     size_t i;
     for (i = 0; i < f->count; i++) {
         struct kt_field *field = &f->fields[i];
-        if (field->kind == KT_FIELD_TEXT && field->input) (void)kt_textinput_validate(field->input);
+        if (form_is_text(field) && field->input) (void)kt_textinput_validate(field->input);
         text_error(field);
     }
     if (f->validate) valid = f->validate(f->validate_context, f);
@@ -144,14 +194,77 @@ static enum kt_form_result form_submit(struct kt_form *f) {
     return KT_FORM_INVALID;
 }
 
+/* ---- numeric helpers ---------------------------------------------------- */
+
+static void form_slider_bounds(const struct kt_field *field, double *lo, double *hi) {
+    if (field->max > field->min) {
+        *lo = field->min;
+        *hi = field->max;
+    } else {
+        *lo = 0.0;
+        *hi = 100.0;
+    }
+}
+
+static double form_step_of(const struct kt_field *field) {
+    double lo, hi;
+    if (field->step > 0.0) return field->step;
+    if (field->kind == KT_FIELD_SLIDER) {
+        form_slider_bounds(field, &lo, &hi);
+        return (hi - lo) / 20.0;
+    }
+    return 1.0;
+}
+
+static int form_format_value(const struct kt_field *field, char *out, size_t capacity) {
+    int dec = field->decimals > 0 ? field->decimals : 0;
+    if (dec > 6) dec = 6;
+    return snprintf(out, capacity, "%.*f", dec, field->value);
+}
+
 /* ---- input -------------------------------------------------------------- */
+
+static enum kt_form_result form_adjust_number(struct kt_field *field, int step) {
+    double delta = form_step_of(field);
+    double next = field->value + (double)step * delta;
+    if (field->max > field->min) {
+        if (next < field->min) next = field->min;
+        if (next > field->max) next = field->max;
+    } else if (field->kind == KT_FIELD_SLIDER) {
+        if (next < 0.0) next = 0.0;
+        if (next > 100.0) next = 100.0;
+    }
+    if (next == field->value) return KT_FORM_HANDLED;
+    field->value = next;
+    return KT_FORM_CHANGED;
+}
 
 static enum kt_form_result adjust(struct kt_form *f, int step) {
     struct kt_field *field = &f->fields[f->focus];
     if (field->kind == KT_FIELD_TOGGLE) { field->on = !field->on; return KT_FORM_CHANGED; }
+    if (field->kind == KT_FIELD_NUMBER || field->kind == KT_FIELD_SLIDER)
+        return form_adjust_number(field, step);
+    if (field->kind == KT_FIELD_MULTI) {
+        if (!field->option_count) return KT_FORM_HANDLED;
+        field->choice = (field->choice + field->option_count + (size_t)(step < 0 ? -1 : 1)) % field->option_count;
+        return KT_FORM_HANDLED;
+    }
     if (field->kind != KT_FIELD_CHOICE || !field->option_count) return KT_FORM_HANDLED;
     field->choice = (field->choice + field->option_count + (size_t)(step < 0 ? -1 : 1)) % field->option_count;
     return KT_FORM_CHANGED;
+}
+
+static enum kt_form_result form_flip(struct kt_form *f) {
+    struct kt_field *field = &f->fields[f->focus];
+    if (field->kind == KT_FIELD_TOGGLE) { field->on = !field->on; return KT_FORM_CHANGED; }
+    if (field->kind == KT_FIELD_MULTI) {
+        if (field->choice < field->option_count && field->choice < 64) {
+            field->selected_mask ^= UINT64_C(1) << field->choice;
+            return KT_FORM_CHANGED;
+        }
+        return KT_FORM_HANDLED;
+    }
+    return adjust(f, 1);
 }
 
 static enum kt_form_result form_move(struct kt_form *f, int step) {
@@ -167,7 +280,8 @@ static enum kt_form_result form_perform(struct kt_form *f, int action) {
     case KT_FORM_SUBMIT: return form_submit(f);
     case KT_FORM_CANCEL: return KT_FORM_CANCELLED;
     case KT_FORM_LEFT: return adjust(f, -1);
-    case KT_FORM_RIGHT: case KT_FORM_FLIP: return adjust(f, 1);
+    case KT_FORM_RIGHT: return adjust(f, 1);
+    case KT_FORM_FLIP: return form_flip(f);
     default: return KT_FORM_HANDLED;
     }
 }
@@ -176,7 +290,7 @@ static enum kt_form_result text_input(struct kt_form *f, const struct kt_msg *ms
     struct kt_field *field = f->focus < f->count ? &f->fields[f->focus] : NULL;
     enum kt_textinput_result r;
     bool grew;
-    if (!field || field->kind != KT_FIELD_TEXT || !field->input) return KT_FORM_IGNORED;
+    if (!form_is_text(field) || !field->input) return KT_FORM_IGNORED;
     grew = !has_note(field);
     r = kt_textinput_update(field->input, msg, cmds);
     if (r == KT_TEXTINPUT_IGNORED) return KT_FORM_IGNORED;
@@ -199,14 +313,64 @@ static size_t option_at(const struct kt_field *field, int x, int left) {
     return KT_NONE;
 }
 
-static enum kt_form_result click_field(struct kt_form *f, size_t index, const struct kt_msg *msg, int line) {
+static size_t form_multi_option_at(const struct kt_field *field, int x, int left) {
+    size_t i;
+    int at = left + 2;
+    for (i = 0; i < field->option_count; i++) {
+        int width = 4 + kt_text_width(field->options[i]); /* "[x] " + label */
+        if (x >= at && x < at + width) return i;
+        at += width + 2;
+    }
+    return KT_NONE;
+}
+
+static int form_slider_bar_width(const struct kt_field *field, int room_width) {
+    char buf[48];
+    int vw = form_format_value(field, buf, sizeof(buf));
+    int bar = room_width - vw - 1;
+    return bar > 0 ? bar : 0;
+}
+
+static enum kt_form_result click_field(struct kt_form *f, size_t index, const struct kt_msg *msg, int line,
+                                       struct kt_rect inside) {
     struct kt_field *field = &f->fields[index];
-    struct kt_rect inside = form_inside_of(f, f->area);
     size_t option;
     kt_form_focus(f, index);
     if (line != 1) return KT_FORM_HANDLED;
-    if (field->kind == KT_FIELD_TEXT) return text_input(f, msg, NULL);
+    if (form_is_text(field)) return text_input(f, msg, NULL);
     if (field->kind == KT_FIELD_TOGGLE) return adjust(f, 1);
+    if (field->kind == KT_FIELD_SLIDER) {
+        int bar_x = inside.x + 2;
+        int bar_w = form_slider_bar_width(field, inside.width - 2);
+        if (bar_w >= 2 && msg->u.event.x >= bar_x && msg->u.event.x < bar_x + bar_w) {
+            double lo, hi, ratio, raw, step = form_step_of(field), next;
+            form_slider_bounds(field, &lo, &hi);
+            ratio = (double)(msg->u.event.x - bar_x) / (double)(bar_w - 1);
+            if (ratio < 0.0) ratio = 0.0;
+            if (ratio > 1.0) ratio = 1.0;
+            raw = lo + ratio * (hi - lo);
+            if (step > 0.0) {
+                long steps = (long)((raw - lo) / step + 0.5);
+                next = lo + (double)steps * step;
+            } else {
+                next = raw;
+            }
+            if (next < lo) next = lo;
+            if (next > hi) next = hi;
+            if (next == field->value) return KT_FORM_HANDLED;
+            field->value = next;
+            return KT_FORM_CHANGED;
+        }
+        return KT_FORM_HANDLED;
+    }
+    if (field->kind == KT_FIELD_MULTI) {
+        option = form_multi_option_at(field, msg->u.event.x, inside.x);
+        if (option == KT_NONE || option >= 64) return KT_FORM_HANDLED;
+        field->choice = option;
+        field->selected_mask ^= UINT64_C(1) << option;
+        return KT_FORM_CHANGED;
+    }
+    if (field->kind != KT_FIELD_CHOICE) return KT_FORM_HANDLED;
     option = option_at(field, msg->u.event.x, inside.x);
     if (option == KT_NONE) return KT_FORM_HANDLED;
     field->choice = option;
@@ -215,12 +379,22 @@ static enum kt_form_result click_field(struct kt_form *f, size_t index, const st
 
 static enum kt_form_result form_click(struct kt_form *f, const struct kt_msg *msg) {
     struct kt_rect inside = form_inside_of(f, f->area);
+    int total = form_total_rows(f, inside.width);
     size_t i;
-    int x, y;
+    int x, y, wheel = kt_ui_wheel(msg);
+    if (wheel && kt_ui_inside(f->area, msg->u.event.x, msg->u.event.y)) {
+        f->scroll += wheel * 2;
+        form_clamp_scroll(f);
+        form_sync_inputs(f);
+        return KT_FORM_HANDLED;
+    }
     if (!kt_ui_click(msg, f->area, &x, &y)) return KT_FORM_IGNORED;
+    if (total > inside.height && inside.width > 1) inside.width--;
     for (i = 0; i < f->count; i++) {
         struct kt_rect r = field_rect(f, inside, i);
-        if (kt_ui_inside(r, msg->u.event.x, msg->u.event.y)) return click_field(f, i, msg, msg->u.event.y - r.y);
+        r.y -= f->scroll;
+        if (kt_ui_inside(r, msg->u.event.x, msg->u.event.y))
+            return click_field(f, i, msg, msg->u.event.y - r.y, inside);
     }
     return KT_FORM_HANDLED;
 }
@@ -228,7 +402,14 @@ static enum kt_form_result form_click(struct kt_form *f, const struct kt_msg *ms
 enum kt_form_result kt_form_update(struct kt_form *f, const struct kt_msg *msg, struct kt_cmds *cmds) {
     bool consumed;
     int action;
+    const struct kt_field *field = focused(f);
     if (msg->type == KT_MSG_MOUSE) return form_click(f, msg);
+    if (msg->type == KT_MSG_KEY && field &&
+        (field->kind == KT_FIELD_NUMBER || field->kind == KT_FIELD_SLIDER) &&
+        !(msg->u.event.mods & (KT_MOD_CTRL | KT_MOD_ALT))) {
+        if (msg->u.event.key == '+' || msg->u.event.key == '=') return adjust(f, 1);
+        if (msg->u.event.key == '-') return adjust(f, -1);
+    }
     action = kt_ui_action(f->keys, KT_FORM_ACTIONS, &f->chord, kt_form_scope(f), msg, &consumed);
     if (action >= 0) return form_perform(f, action);
     if (consumed) return KT_FORM_HANDLED;
@@ -266,25 +447,95 @@ static void draw_toggle(const struct kt_form *f, struct kt_canvas *canvas, struc
     (void)kt_text_aligned(canvas, kt_rect_inset(room, 0, 0, 0, used + 1), label, KT_ALIGN_LEFT, f->style.option);
 }
 
-static void draw_field(const struct kt_form *f, struct kt_canvas *canvas, struct kt_rect r, size_t index) {
+static void form_draw_number(const struct kt_form *f, struct kt_canvas *canvas, struct kt_rect row,
+                             const struct kt_field *field, bool focus) {
+    struct kt_rect room = well(f, canvas, row, focus);
+    char buf[64], text[80];
+    (void)form_format_value(field, buf, sizeof(buf));
+    if (focus) {
+        if (canvas->unicode) snprintf(text, sizeof(text), "\xe2\x97\x80 %s \xe2\x96\xb6", buf);
+        else snprintf(text, sizeof(text), "< %s >", buf);
+    } else {
+        snprintf(text, sizeof(text), "%s", buf);
+    }
+    (void)kt_text_aligned(canvas, room, text, KT_ALIGN_LEFT, focus ? f->style.option_selected : f->style.option);
+}
+
+static void form_draw_slider(const struct kt_form *f, struct kt_canvas *canvas, struct kt_rect row,
+                             const struct kt_field *field, bool focus) {
+    struct kt_rect room = well(f, canvas, row, focus);
+    char buf[48];
+    double lo, hi, ratio;
+    int bar_w, thumb, i;
+    (void)form_format_value(field, buf, sizeof(buf));
+    bar_w = form_slider_bar_width(field, room.width);
+    form_slider_bounds(field, &lo, &hi);
+    ratio = (field->value - lo) / (hi - lo);
+    if (ratio < 0.0) ratio = 0.0;
+    if (ratio > 1.0) ratio = 1.0;
+    thumb = bar_w > 1 ? (int)(ratio * (double)(bar_w - 1) + 0.5) : 0;
+    for (i = 0; i < bar_w; i++) {
+        uint32_t glyph;
+        struct kt_style st;
+        if (i == thumb) {
+            glyph = canvas->unicode ? 0x25cfU : 'o';
+            st = focus ? f->style.prompt_focused : f->style.option_selected;
+        } else if (i < thumb) {
+            glyph = canvas->unicode ? 0x2501U : '=';
+            st = focus ? f->style.prompt_focused : f->style.option;
+        } else {
+            glyph = canvas->unicode ? 0x2500U : '-';
+            st = f->style.prompt;
+        }
+        kt_put(canvas, room.x + i, room.y, glyph, st);
+    }
+    (void)kt_text_aligned(canvas, room, buf, KT_ALIGN_RIGHT, focus ? f->style.option_selected : f->style.option);
+}
+
+static void form_draw_multi(const struct kt_form *f, struct kt_canvas *canvas, struct kt_rect row,
+                            const struct kt_field *field, bool focus) {
+    struct kt_rect room = well(f, canvas, row, focus);
+    size_t i;
+    for (i = 0; i < field->option_count && room.width > 0; i++) {
+        bool on = i < 64 && (field->selected_mask & (UINT64_C(1) << i)) != 0;
+        bool cur = focus && i == field->choice;
+        struct kt_style style = cur ? f->style.option_selected : (on ? f->style.label_focused : f->style.option);
+        int used = kt_text_aligned(canvas, room, on ? "[x] " : "[ ] ", KT_ALIGN_LEFT, style);
+        room = kt_rect_inset(room, 0, 0, 0, used);
+        used = kt_text_aligned(canvas, room, field->options[i], KT_ALIGN_LEFT, style);
+        room = kt_rect_inset(room, 0, 0, 0, used + 2);
+    }
+}
+
+static void draw_field(const struct kt_form *f, struct kt_canvas *canvas, struct kt_rect r, struct kt_rect clip, size_t index) {
     const struct kt_field *field = &f->fields[index];
     bool focus = index == f->focus;
     struct kt_rect row = {r.x, r.y + 1, r.width, 1};
-    (void)kt_text_aligned(canvas, (struct kt_rect){r.x, r.y, r.width, 1}, field->label, KT_ALIGN_LEFT,
-                          focus ? f->style.label_focused : f->style.label);
-    if (field->kind == KT_FIELD_TEXT && field->input) kt_textinput_view(field->input, canvas, row);
-    else if (field->kind == KT_FIELD_CHOICE) draw_choice(f, canvas, row, field, focus);
-    else if (field->kind == KT_FIELD_TOGGLE) draw_toggle(f, canvas, row, field, focus);
-    if (field->error[0])
-        (void)kt_text_aligned(canvas, (struct kt_rect){r.x, r.y + 2, r.width, 1}, field->error, KT_ALIGN_LEFT,
-                              f->style.error);
-    else if (has_note(field))
-        (void)kt_text_aligned(canvas, (struct kt_rect){r.x, r.y + 2, r.width, 1}, field->hint, KT_ALIGN_LEFT,
-                              f->style.hint);
+    int top = clip.y, bottom = clip.y + clip.height;
+    if (r.y >= top && r.y < bottom)
+        (void)kt_text_aligned(canvas, (struct kt_rect){r.x, r.y, r.width, 1}, field->label, KT_ALIGN_LEFT,
+                              focus ? f->style.label_focused : f->style.label);
+    if (row.y >= top && row.y < bottom) {
+        if (form_is_text(field) && field->input) kt_textinput_view(field->input, canvas, row);
+        else if (field->kind == KT_FIELD_CHOICE) draw_choice(f, canvas, row, field, focus);
+        else if (field->kind == KT_FIELD_TOGGLE) draw_toggle(f, canvas, row, field, focus);
+        else if (field->kind == KT_FIELD_NUMBER) form_draw_number(f, canvas, row, field, focus);
+        else if (field->kind == KT_FIELD_SLIDER) form_draw_slider(f, canvas, row, field, focus);
+        else if (field->kind == KT_FIELD_MULTI) form_draw_multi(f, canvas, row, field, focus);
+    }
+    if (r.y + 2 >= top && r.y + 2 < bottom) {
+        if (field->error[0])
+            (void)kt_text_aligned(canvas, (struct kt_rect){r.x, r.y + 2, r.width, 1}, field->error, KT_ALIGN_LEFT,
+                                  f->style.error);
+        else if (has_note(field))
+            (void)kt_text_aligned(canvas, (struct kt_rect){r.x, r.y + 2, r.width, 1}, field->hint, KT_ALIGN_LEFT,
+                                  f->style.hint);
+    }
 }
 
 void kt_form_view(const struct kt_form *f, struct kt_canvas *canvas, struct kt_rect area) {
-    struct kt_rect inside = area;
+    struct kt_rect inside = area, content;
+    int total;
     size_t i;
     if (framed(f)) {
         struct kt_help_source hints;
@@ -293,10 +544,21 @@ void kt_form_view(const struct kt_form *f, struct kt_canvas *canvas, struct kt_r
         hints.scope = kt_form_scope(f);
         inside = kt_ui_dialog(canvas, area, f->title, f->style.border, f->style.title, &hints, 1, &f->style.hints);
     }
-    if (f->body && f->body[0]) (void)kt_paragraph(canvas, inside, f->body, f->style.body);
+    content = inside;
+    total = form_total_rows(f, inside.width);
+    if (total > inside.height && inside.width > 1) {
+        content.width--;
+        total = form_total_rows(f, content.width);
+        kt_ui_scrollbar(canvas, (struct kt_rect){inside.x + inside.width - 1, inside.y, 1, inside.height},
+                        (size_t)total, (size_t)(f->scroll > 0 ? f->scroll : 0),
+                        (size_t)(inside.height > 0 ? inside.height : 0), f->style.prompt, f->style.label);
+    }
+    if (f->body && f->body[0] && f->scroll == 0) (void)kt_paragraph(canvas, content, f->body, f->style.body);
     for (i = 0; i < f->count; i++) {
-        struct kt_rect r = field_rect(f, inside, i);
+        struct kt_rect r = field_rect(f, content, i);
+        r.y -= f->scroll;
+        if (r.y + r.height <= inside.y) continue;
         if (r.y >= inside.y + inside.height) break;
-        draw_field(f, canvas, r, i);
+        draw_field(f, canvas, r, inside, i);
     }
 }
