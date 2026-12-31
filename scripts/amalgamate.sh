@@ -14,7 +14,7 @@ ALL_INTERNAL="$CORE_INTERNAL program_internal.h component_internal.h"
 
 CORE_SOURCES="canvas color theme draw effects markdown code layout plot graph present workspace unicode output input keymap tree terminal_screen terminal_csi terminal_sgr terminal_parser"
 POSIX_SOURCES="program program_frame program_child program_posix testing pty_posix terminal_posix"
-COMPONENT_SOURCES="component fuzzy help textinput textarea list table viewport confirm form modal tabs spinner toast palette motion"
+COMPONENT_SOURCES="component fuzzy help textinput textarea list table viewport confirm form modal tabs spinner toast palette motion treeview diff hexview statusbar kv"
 ALL_SOURCES="$CORE_SOURCES $POSIX_SOURCES $COMPONENT_SOURCES"
 
 # Emit a header or source file with local #include "*.h" stripped,

@@ -19,7 +19,7 @@ CORE = canvas color theme draw effects markdown code layout plot graph present w
 POSIX = program program_frame program_child program_posix testing pty_posix terminal_posix
 # Components (components.h) use the runtime's messages and commands.
 COMPONENTS = component fuzzy help textinput textarea list table viewport confirm form modal tabs spinner \
-	toast palette motion
+	toast palette motion treeview diff hexview statusbar kv
 objects = $(patsubst %,$(BUILD)/%.o,$(1))
 HEADERS = $(wildcard src/kettle/*.h src/kettle/*.inc)
 PUBLIC_HEADERS = $(filter-out %_internal.h,$(wildcard src/kettle/*.h))

@@ -59,6 +59,11 @@ set(KETTLE_COMPONENT_SOURCES
     src/kettle/toast.c
     src/kettle/palette.c
     src/kettle/motion.c
+    src/kettle/treeview.c
+    src/kettle/diff.c
+    src/kettle/hexview.c
+    src/kettle/statusbar.c
+    src/kettle/kv.c
 )
 
 set(KETTLE_PUBLIC_HEADERS
