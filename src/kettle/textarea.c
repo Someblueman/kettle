@@ -94,11 +94,29 @@ int kt_textarea_height(const struct kt_textarea *t, int width) {
     return rows;
 }
 
+/* Single pass computing total row count and the cursor's row. */
+static struct text_row rows_and_cursor(const struct kt_textarea *t, int room, int *cursor_num, int *total_rows) {
+    struct text_row row = row_from(t, NULL, room), found = row;
+    int num = 0;
+    bool got = false;
+    for (;;) {
+        if (!got && (last_row(t, row) || row.next > t->cursor)) {
+            found = row;
+            *cursor_num = num;
+            got = true;
+        }
+        if (last_row(t, row)) break;
+        row = row_from(t, &row, room);
+        num++;
+    }
+    if (total_rows) *total_rows = num + 1;
+    return found;
+}
+
 static void keep_cursor_visible(struct kt_textarea *t) {
-    int number, rows, height = t->area.height;
+    int number = 0, rows = 1, height = t->area.height;
     if (height < 1) return;
-    rows = kt_textarea_height(t, t->area.width);
-    (void)cursor_row(t, room_in(t->area.width), &number);
+    (void)rows_and_cursor(t, room_in(t->area.width), &number, &rows);
     if (t->top > number) t->top = number;
     if (t->top < number - height + 1) t->top = number - height + 1;
     /* After a deletion the rows above come back into the area. */
@@ -116,15 +134,20 @@ static enum kt_textarea_result moved(struct kt_textarea *t, size_t cursor) {
 
 static enum kt_textarea_result changed(struct kt_textarea *t) { (void)moved(t, t->cursor); return KT_TEXTAREA_CHANGED; }
 
-static bool insert_scalar(struct kt_textarea *t, uint32_t cp) {
-    char bytes[4];
-    size_t n = kt_utf8_encode(cp, bytes);
+static bool insert_bytes(struct kt_textarea *t, const char *bytes, size_t n) {
+    if (!n) return false;
     if (t->length + n + 1 > t->capacity) return false;
     memmove(t->buffer + t->cursor + n, t->buffer + t->cursor, t->length - t->cursor + 1);
     memcpy(t->buffer + t->cursor, bytes, n);
     t->length += n;
     t->cursor += n;
     return true;
+}
+
+static bool insert_scalar(struct kt_textarea *t, uint32_t cp) {
+    char bytes[4];
+    size_t n = kt_utf8_encode(cp, bytes);
+    return insert_bytes(t, bytes, n);
 }
 
 /* "\r\n" and a bare "\r", as terminals paste them, are one line break. */
@@ -271,11 +294,21 @@ static void draw_row(const struct kt_textarea *t, struct kt_canvas *canvas, stru
 }
 
 void kt_textarea_view(const struct kt_textarea *t, struct kt_canvas *canvas, struct kt_rect r) {
-    int room = room_in(r.width), y, number;
-    struct text_row row, at_cursor;
+    int room = room_in(r.width), y, number = 0, index = 0;
+    struct text_row scan = row_from(t, NULL, room), row = scan, at_cursor = scan;
+    bool got_top = false, got_cursor = false;
     if (r.width <= BAR || r.height < 1) return;
-    row = row_number(t, room, t->top);
-    at_cursor = cursor_row(t, room, &number);
+    for (;;) {
+        if (!got_top && (index == t->top || last_row(t, scan))) { row = scan; got_top = true; }
+        if (!got_cursor && (last_row(t, scan) || scan.next > t->cursor)) {
+            at_cursor = scan;
+            number = index;
+            got_cursor = true;
+        }
+        if ((got_top && got_cursor) || last_row(t, scan)) break;
+        scan = row_from(t, &scan, room);
+        index++;
+    }
     kt_fill(canvas, r, t->style.field);
     for (y = 0; y < r.height; y++)
         kt_put(canvas, r.x, r.y + y, canvas->unicode ? 0x2503U : '|', t->focused ? t->style.prompt_focused : t->style.prompt);

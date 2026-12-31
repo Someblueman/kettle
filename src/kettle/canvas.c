@@ -49,13 +49,16 @@ bool kt_cell_equal(const struct kt_cell *a, const struct kt_cell *b) {
     return a->glyph == b->glyph && a->width == b->width &&
         a->foreground == b->foreground && a->background == b->background &&
         a->attributes == b->attributes && a->combining_count == b->combining_count &&
-        !memcmp(a->combining, b->combining, sizeof(a->combining));
+        (a->combining_count == 0 ||
+         !memcmp(a->combining, b->combining, a->combining_count * sizeof(a->combining[0])));
 }
 
 /* There is no cell to keep a colour from: KT_KEEP clears to the default. */
 void kt_clear(struct kt_canvas *c, struct kt_style style) {
     int x, y;
-    struct kt_cell cell;
+    struct kt_cell cell, *row0;
+    size_t row_bytes;
+    if (c->width < 1 || c->height < 1) return;
     if (style.fg == KT_KEEP) style.fg = KT_DEFAULT;
     if (style.bg == KT_KEEP) style.bg = KT_DEFAULT;
     cell = blank(style);
@@ -65,8 +68,12 @@ void kt_clear(struct kt_canvas *c, struct kt_style style) {
         if (c->has_left && !row[0].width) row[-1] = blank(kt_cell_style(row - 1));
         if (c->has_right && row[c->width - 1].width == 2)
             row[c->width] = blank(kt_cell_style(row + c->width));
-        for (x = 0; x < c->width; x++) row[x] = cell;
     }
+    row0 = c->cells;
+    for (x = 0; x < c->width; x++) row0[x] = cell;
+    row_bytes = (size_t)c->width * sizeof(*c->cells);
+    for (y = 1; y < c->height; y++)
+        memcpy(c->cells + (size_t)y * (size_t)c->stride, row0, row_bytes);
 }
 
 static void erase_partner(struct kt_canvas *c, int x, int y) {
@@ -110,12 +117,27 @@ struct kt_rect kt_visible_row(const struct kt_canvas *c, struct kt_rect r) {
 void kt_fill(struct kt_canvas *c, struct kt_rect r, struct kt_style style) {
     int x, y;
     r = visible(c, r);
-    for (y = r.y; y < r.y + r.height; y++) for (x = r.x; x < r.x + r.width; x++) {
-        struct kt_cell *cell = &c->cells[(size_t)y * (size_t)c->stride + (size_t)x];
+    if (!r.width || !r.height) return;
+    if (style.fg != KT_KEEP && style.bg != KT_KEEP) {
+        struct kt_cell fill = blank(style);
+        struct kt_cell *row0 = c->cells + (size_t)r.y * (size_t)c->stride + (size_t)r.x;
+        size_t row_bytes = (size_t)r.width * sizeof(*c->cells);
+        for (y = r.y; y < r.y + r.height; y++) {
+            erase_partner(c, r.x, y);
+            if (r.width > 1) erase_partner(c, r.x + r.width - 1, y);
+        }
+        for (x = 0; x < r.width; x++) row0[x] = fill;
+        for (y = r.y + 1; y < r.y + r.height; y++)
+            memcpy(c->cells + (size_t)y * (size_t)c->stride + (size_t)r.x, row0, row_bytes);
+        return;
+    }
+    for (y = r.y; y < r.y + r.height; y++) {
+        struct kt_cell *row = c->cells + (size_t)y * (size_t)c->stride;
         /* A wide cell the edge cuts through loses its other half as well. */
-        if ((x == r.x && !cell->width) || (x == r.x + r.width - 1 && cell->width == 2))
-            erase_partner(c, x, y);
-        *cell = blank(over(cell, style));
+        erase_partner(c, r.x, y);
+        if (r.width > 1) erase_partner(c, r.x + r.width - 1, y);
+        for (x = r.x; x < r.x + r.width; x++)
+            row[x] = blank(over(&row[x], style));
     }
 }
 
@@ -231,17 +253,17 @@ void kt_panel(struct kt_canvas *c, struct kt_rect r, const char *title) {
 
 void kt_bar(struct kt_canvas *c, struct kt_rect r, uint64_t value, uint64_t maximum,
             struct kt_style style) {
-    int x;
-    if (r.width <= 0 || r.height <= 0 || r.y < 0 || r.y >= c->height) return;
+    int64_t right = (int64_t)r.x + r.width;
+    int x, x0, x1;
+    if (r.width <= 0 || r.height <= 0 || r.y < 0 || r.y >= c->height || right <= 0 || r.x >= c->width) return;
     if (maximum == 0) { kt_text(c, r, "unavailable", KT_WARNING); return; }
     if (value > maximum) value = maximum;
-    for (x = 0; x < c->width; x++) {
+    x0 = r.x < 0 ? 0 : r.x;
+    x1 = right < c->width ? (int)right : c->width;
+    for (x = x0; x < x1; x++) {
         int64_t offset = (int64_t)x - r.x;
-        double fill;
-        unsigned part;
-        if (offset < 0 || offset >= r.width) continue;
-        fill = (double)value / (double)maximum * r.width - (double)offset;
-        part = fill >= 1 ? 8U : fill <= 0 ? 0U : (unsigned)(fill * 8);
+        double fill = (double)value / (double)maximum * r.width - (double)offset;
+        unsigned part = fill >= 1 ? 8U : fill <= 0 ? 0U : (unsigned)(fill * 8);
         kt_put(c, x, r.y, c->unicode ? (part == 0 ? 0x2591U : 0x2590U - part) : (part ? '#' : '.'), style);
     }
 }

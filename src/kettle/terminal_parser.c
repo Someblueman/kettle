@@ -99,9 +99,18 @@ static void consume(struct kt_terminal_model *t, unsigned char b) {
 
 void kt_term_feed(struct kt_terminal_model *t, const void *data, size_t length) {
     const unsigned char *bytes = data;
-    size_t i;
+    size_t i = 0;
     if (!data) return;
-    for (i = 0; i < length; i++) consume(t, bytes[i]);
+    while (i < length) {
+        if (t->parser_state == GROUND && !t->utf8_length && !t->graphics[t->active_charset] && !t->insert) {
+            unsigned char b = bytes[i];
+            if (b >= 0x20 && b < 0x7f) {
+                i += kt_term_ascii_run(t, bytes + i, length - i);
+                continue;
+            }
+        }
+        consume(t, bytes[i++]);
+    }
 }
 
 void kt_term_finish(struct kt_terminal_model *t) {

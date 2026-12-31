@@ -55,7 +55,7 @@ static void mode(struct kt_terminal_model *t, unsigned value, bool enabled) {
 
 static void shift_chars(struct kt_terminal_model *t, bool insert, int count) {
     struct kt_screen *s = kt_term_screen(t);
-    struct kt_cell *row = s->canvas.cells + (size_t)s->y * (size_t)s->canvas.stride;
+    struct kt_cell *row = kt_term_row(s, s->y);
     struct kt_cell empty = kt_term_blank(t);
     int x;
     if (count > s->canvas.width - s->x) count = s->canvas.width - s->x;

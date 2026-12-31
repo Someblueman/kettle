@@ -1,4 +1,5 @@
 #include "kettle/component_internal.h"
+#include "kettle/tree.h"
 #include "test_kettle_check.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -1043,6 +1044,61 @@ static void modals(void) {
     CHECK(!kt_modals_push(&m, &modal));
 }
 
+static void perf_regressions(void) {
+    /* 1. Long multi-byte UTF-8 fuzzy match & kt_ui_marked highlighting. */
+    char long_path[1024];
+    size_t pos[KT_FUZZY_POSITIONS], used = 0, i;
+    while (used + 10 < sizeof(long_path) - 8) {
+        memcpy(long_path + used, "dir/\xc3\xa9-", 7);
+        used += 7;
+    }
+    strcpy(long_path + used, "target");
+    CHECK(kt_fuzzy("trg", long_path, pos, KT_FUZZY_POSITIONS) > 0);
+    blank(80, 2, true);
+    CHECK(kt_ui_marked(&canvas, (struct kt_rect){0, 0, 80, 1}, long_path, "trg", KT_BASE, KT_STRONG) > 0);
+
+    /* 2. Batched paste into kt_textinput (with and without limit, with controls/tabs/newlines). */
+    {
+        char buf[600], paste[400];
+        struct kt_textinput ti;
+        for (i = 0; i < sizeof(paste); i++)
+            paste[i] = (i % 10 == 0) ? '\t' : (i % 11 == 0) ? '\n' : (i % 13 == 0) ? '\x01' : (char)('a' + (i % 26));
+        buf[0] = '\0';
+        kt_textinput_init(&ti, buf, sizeof(buf));
+        CHECK(kt_textinput_insert(&ti, paste, sizeof(paste)));
+        CHECK(ti.length == strlen(buf) && ti.cursor == ti.length);
+        CHECK(!strchr(buf, '\t') && !strchr(buf, '\n') && !strchr(buf, '\x01'));
+        buf[0] = '\0';
+        kt_textinput_init(&ti, buf, sizeof(buf));
+        ti.limit = 100;
+        CHECK(kt_textinput_insert(&ti, paste, sizeof(paste)));
+        CHECK(ti.length == 100 && ti.cursor == 100);
+    }
+
+    /* 3. Forward O(N) visibility/scroll/draw/click on 2048 nested tree nodes. */
+    {
+        static struct kt_tree_node nodes[KT_TREE_MAX_NODES];
+        struct kt_tree tree;
+        size_t scroll = 0;
+        for (i = 0; i < KT_TREE_MAX_NODES; i++) {
+            nodes[i].label = "node";
+            nodes[i].value = i;
+            nodes[i].depth = (unsigned)(i % 16 == 0 ? 0 : (i % 16 < 4 ? 1 : 2));
+            nodes[i].expanded = (i % 32 != 0); /* collapse every other top-level group */
+            nodes[i].style = KT_BASE;
+        }
+        CHECK(kt_tree_init(&tree, nodes, KT_TREE_MAX_NODES));
+        /* Node 1 is inside collapsed group 0 -> shown_selection snaps to 0. */
+        tree.selected = 1;
+        CHECK(kt_tree_scroll(&tree, 0, 10) == 0);
+        /* Node 16 is the next top-level group (visible at ordinal 1). */
+        tree.selected = 16;
+        CHECK(kt_tree_scroll(&tree, 0, 10) == 0);
+        kt_tree_draw(&tree, &canvas, &scroll, true);
+        CHECK(kt_tree_click(&tree, 0, 1) && tree.selected == 16);
+    }
+}
+
 int main(void) {
     fuzzy();
     ranking();
@@ -1070,6 +1126,7 @@ int main(void) {
     palette();
     described();
     modals();
+    perf_regressions();
     puts("components: fuzzy match and rank, wrapping, chord hints, short and full help, scroll arithmetic, the "
          "list, table, viewport, confirm, form, tabs, progress bar, palette and modal stack passed");
     return 0;

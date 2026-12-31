@@ -89,19 +89,37 @@ void kt_graph(struct kt_canvas *c, struct kt_rect r, const struct kt_node *nodes
     int x, y;
     if (!layout || !nodes || node_count > KT_GRAPH_MAX_NODES || edge_count > KT_GRAPH_MAX_EDGES ||
         (edge_count && !edges) || r.width < 1 || r.height < 1) return;
+    int64_t rx0 = r.x > 0 ? r.x : 0, ry0 = r.y > 0 ? r.y : 0;
+    int64_t rx1 = (int64_t)r.x + r.width, ry1 = (int64_t)r.y + r.height;
+    if (rx1 > c->width) rx1 = c->width;
+    if (ry1 > c->height) ry1 = c->height;
     for (i = 0; i < edge_count; i++) {
-        int64_t sx, sy, tx, ty, bend;
+        int64_t sx, sy, tx, ty, bend, x0, x1, y0, y1;
         sx = (int64_t)r.x + layout->x[edges[i].from] + 22 - pan_x;
         sy = (int64_t)r.y + layout->y[edges[i].from] + 1 - pan_y;
         tx = (int64_t)r.x + layout->x[edges[i].to] - 1 - pan_x;
         ty = (int64_t)r.y + layout->y[edges[i].to] + 1 - pan_y;
         bend = sx + 2;
-        for (x = 0; x < c->width; x++) {
-            if (x >= sx && x <= bend) point(c, r, x, sy, c->unicode ? 0x2500U : '-', KT_FAINT);
-            if (x >= bend && x <= tx) point(c, r, x, ty, c->unicode ? 0x2500U : '-', KT_FAINT);
+        if (sy >= ry0 && sy < ry1) {
+            x0 = sx > rx0 ? sx : rx0;
+            x1 = bend + 1 < rx1 ? bend + 1 : rx1;
+            for (x = (int)x0; x < (int)x1; x++)
+                kt_put(c, x, (int)sy, c->unicode ? 0x2500U : '-', KT_FAINT);
         }
-        for (y = 0; y < c->height; y++) if (y >= (sy < ty ? sy : ty) && y <= (sy > ty ? sy : ty))
-            point(c, r, bend, y, c->unicode ? 0x2502U : '|', KT_FAINT);
+        if (ty >= ry0 && ty < ry1) {
+            x0 = bend > rx0 ? bend : rx0;
+            x1 = tx + 1 < rx1 ? tx + 1 : rx1;
+            for (x = (int)x0; x < (int)x1; x++)
+                kt_put(c, x, (int)ty, c->unicode ? 0x2500U : '-', KT_FAINT);
+        }
+        if (bend >= rx0 && bend < rx1) {
+            y0 = sy < ty ? sy : ty;
+            y1 = (sy > ty ? sy : ty) + 1;
+            if (y0 < ry0) y0 = ry0;
+            if (y1 > ry1) y1 = ry1;
+            for (y = (int)y0; y < (int)y1; y++)
+                kt_put(c, (int)bend, y, c->unicode ? 0x2502U : '|', KT_FAINT);
+        }
         /* Each edge adds the directions it leaves its bends in; edges that
          * share a bend merge into one junction glyph below. */
         junction_add(junctions, &junction_count, bend, sy, GRAPH_LEFT | (ty == sy ? GRAPH_RIGHT : ty > sy ? GRAPH_DOWN : GRAPH_UP));
