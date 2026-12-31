@@ -40,6 +40,7 @@
 #include "program.h"
 #include "keymap.h"
 #include "layout.h"
+#include "tree.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -890,6 +891,175 @@ struct kt_modal kt_palette_modal(struct kt_palette *palette, uint32_t id, int wi
 /* The full help in a panel titled "Keyboard"; its toggle and Esc report
  * KT_HELP_CLOSED as the result. Width 0 fits two columns. */
 struct kt_modal kt_help_modal(struct kt_help *help, uint32_t id, int width);
+
+/* ---- tree view ---------------------------------------------------------- */
+
+/* Interactive hierarchical tree component wrapping kt_tree with tree guides,
+ * chevrons, fuzzy filtering (keeping ancestor chains visible), scrollbar,
+ * status line, and keyboard/mouse navigation. Caller owns node storage. */
+enum kt_treeview_action {
+    KT_TREEVIEW_UP, KT_TREEVIEW_DOWN, KT_TREEVIEW_PAGE_UP, KT_TREEVIEW_PAGE_DOWN,
+    KT_TREEVIEW_TOP, KT_TREEVIEW_BOTTOM, KT_TREEVIEW_EXPAND, KT_TREEVIEW_COLLAPSE,
+    KT_TREEVIEW_TOGGLE, KT_TREEVIEW_CHOOSE, KT_TREEVIEW_FILTER,
+    KT_TREEVIEW_FILTER_ACCEPT, KT_TREEVIEW_FILTER_CLEAR, KT_TREEVIEW_ACTIONS
+};
+enum kt_treeview_result {
+    KT_TREEVIEW_IGNORED, KT_TREEVIEW_HANDLED, KT_TREEVIEW_MOVED,
+    KT_TREEVIEW_TOGGLED, KT_TREEVIEW_CHOSEN
+};
+enum kt_treeview_scope {
+    KT_TREEVIEW_SCOPE_BROWSE = 1, KT_TREEVIEW_SCOPE_FILTERABLE = 2,
+    KT_TREEVIEW_SCOPE_FILTERING = 4, KT_TREEVIEW_SCOPE_FILTERED = 8
+};
+struct kt_treeview_style {
+    struct kt_style text, selected, selection, bar, bar_unfocused,
+        guide, chevron, match, status, empty, scrollbar, thumb;
+};
+struct kt_treeview {
+    struct kt_tree tree;
+    size_t top;
+    bool focused, scrollbar, status_line, guides;
+    const char *empty;
+    bool *filter_visible;
+    size_t filter_capacity;
+    bool filtering;
+    struct kt_textinput filter;
+    struct kt_rect area;
+    struct kt_treeview_style style;
+    struct kt_binding keys[KT_TREEVIEW_ACTIONS];
+    struct kt_keymap_state chord;
+};
+bool kt_treeview_init(struct kt_treeview *view, struct kt_tree_node *nodes, size_t count);
+void kt_treeview_filter_storage(struct kt_treeview *view, bool *visible, size_t capacity);
+void kt_treeview_set_filter(struct kt_treeview *view, const char *pattern);
+enum kt_treeview_result kt_treeview_update(struct kt_treeview *view, const struct kt_msg *msg, struct kt_cmds *cmds);
+void kt_treeview_view(const struct kt_treeview *view, struct kt_canvas *canvas, struct kt_rect area);
+void kt_treeview_place(struct kt_treeview *view, struct kt_rect area);
+size_t kt_treeview_selected(const struct kt_treeview *view);
+const struct kt_tree_node *kt_treeview_node(const struct kt_treeview *view, size_t index);
+uint32_t kt_treeview_scope(const struct kt_treeview *view);
+struct kt_keymap kt_treeview_keymap(struct kt_treeview *view);
+
+/* ---- diff viewer -------------------------------------------------------- */
+
+/* Unified and side-by-side diff viewer over caller-owned patch text slices.
+ * Supports optional syntax highlighting via kt_code_line, line numbers,
+ * horizontal scrolling, hunk jumping, and vertical scrolling. */
+enum kt_diff_kind { KT_DIFF_CONTEXT, KT_DIFF_ADD, KT_DIFF_DEL, KT_DIFF_HUNK, KT_DIFF_HEADER };
+struct kt_diff_line {
+    enum kt_diff_kind kind;
+    const char *text;
+    size_t length;
+    int old_line, new_line;
+};
+size_t kt_diff_parse(const char *patch, size_t length, struct kt_diff_line *lines, size_t capacity);
+enum kt_diff_mode { KT_DIFF_UNIFIED, KT_DIFF_SPLIT };
+enum kt_diff_action {
+    KT_DIFF_UP, KT_DIFF_DOWN, KT_DIFF_PAGE_UP, KT_DIFF_PAGE_DOWN,
+    KT_DIFF_TOP, KT_DIFF_BOTTOM, KT_DIFF_LEFT, KT_DIFF_RIGHT,
+    KT_DIFF_NEXT_HUNK, KT_DIFF_PREV_HUNK, KT_DIFF_TOGGLE_MODE, KT_DIFF_ACTIONS
+};
+enum kt_diff_result { KT_DIFF_IGNORED, KT_DIFF_HANDLED, KT_DIFF_MOVED };
+enum kt_diff_scope { KT_DIFF_SCOPE_ALL = 1 };
+struct kt_diff_style {
+    struct kt_style text, add_fg, add_bg, del_fg, del_bg, hunk, header,
+        lineno, separator, scrollbar, thumb;
+};
+struct kt_diff {
+    const struct kt_diff_line *lines;
+    size_t count, top;
+    int left;
+    enum kt_diff_mode mode;
+    const char *language;
+    bool line_numbers, scrollbar;
+    struct kt_rect area;
+    struct kt_diff_style style;
+    struct kt_binding keys[KT_DIFF_ACTIONS];
+    struct kt_keymap_state chord;
+};
+void kt_diff_init(struct kt_diff *diff);
+void kt_diff_set(struct kt_diff *diff, const struct kt_diff_line *lines, size_t count);
+enum kt_diff_result kt_diff_update(struct kt_diff *diff, const struct kt_msg *msg, struct kt_cmds *cmds);
+void kt_diff_view(const struct kt_diff *diff, struct kt_canvas *canvas, struct kt_rect area);
+void kt_diff_place(struct kt_diff *diff, struct kt_rect area);
+size_t kt_diff_rows(const struct kt_diff *diff);
+bool kt_diff_next_hunk(struct kt_diff *diff, int direction);
+uint32_t kt_diff_scope(const struct kt_diff *diff);
+struct kt_keymap kt_diff_keymap(struct kt_diff *diff);
+
+/* ---- hex viewer --------------------------------------------------------- */
+
+/* Binary hex + ASCII viewer with cursor navigation, hex/ASCII search,
+ * jump-to-offset prompt, mouse selection, and an inline integer inspector. */
+enum kt_hexview_action {
+    KT_HEXVIEW_UP, KT_HEXVIEW_DOWN, KT_HEXVIEW_LEFT, KT_HEXVIEW_RIGHT,
+    KT_HEXVIEW_PAGE_UP, KT_HEXVIEW_PAGE_DOWN, KT_HEXVIEW_TOP, KT_HEXVIEW_BOTTOM,
+    KT_HEXVIEW_SEARCH, KT_HEXVIEW_SEARCH_ACCEPT, KT_HEXVIEW_SEARCH_CLEAR,
+    KT_HEXVIEW_NEXT_MATCH, KT_HEXVIEW_PREV_MATCH, KT_HEXVIEW_GOTO,
+    KT_HEXVIEW_GOTO_ACCEPT, KT_HEXVIEW_GOTO_CANCEL, KT_HEXVIEW_TOGGLE_ENDIAN,
+    KT_HEXVIEW_ACTIONS
+};
+enum kt_hexview_result { KT_HEXVIEW_IGNORED, KT_HEXVIEW_HANDLED, KT_HEXVIEW_MOVED };
+enum kt_hexview_scope {
+    KT_HEXVIEW_SCOPE_BROWSE = 1, KT_HEXVIEW_SCOPE_SEARCHING = 2,
+    KT_HEXVIEW_SCOPE_SEARCHED = 4, KT_HEXVIEW_SCOPE_GOTO = 8
+};
+struct kt_hexview_style {
+    struct kt_style offset, hex, hex_zero, ascii, ascii_nonprint,
+        cursor, cursor_other, match, inspector, header, scrollbar, thumb;
+};
+struct kt_hexview {
+    const uint8_t *data;
+    size_t length, cursor, top_row, base_address;
+    int bytes_per_row;
+    bool big_endian, inspector, header, scrollbar, searching, jumping;
+    struct kt_textinput prompt;
+    size_t match_offset, match_length;
+    struct kt_rect area;
+    struct kt_hexview_style style;
+    struct kt_binding keys[KT_HEXVIEW_ACTIONS];
+    struct kt_keymap_state chord;
+};
+void kt_hexview_init(struct kt_hexview *view);
+void kt_hexview_set(struct kt_hexview *view, const uint8_t *data, size_t length);
+enum kt_hexview_result kt_hexview_update(struct kt_hexview *view, const struct kt_msg *msg, struct kt_cmds *cmds);
+void kt_hexview_view(const struct kt_hexview *view, struct kt_canvas *canvas, struct kt_rect area);
+void kt_hexview_place(struct kt_hexview *view, struct kt_rect area);
+bool kt_hexview_goto(struct kt_hexview *view, size_t offset);
+bool kt_hexview_search(struct kt_hexview *view, const char *query, int direction);
+uint32_t kt_hexview_scope(const struct kt_hexview *view);
+struct kt_keymap kt_hexview_keymap(struct kt_hexview *view);
+
+/* ---- status bar --------------------------------------------------------- */
+
+/* Single-row status bar with left, center, and right aligned segments. */
+enum kt_status_slot { KT_STATUS_LEFT, KT_STATUS_CENTER, KT_STATUS_RIGHT };
+struct kt_status_segment {
+    const char *text;
+    struct kt_style style;
+    enum kt_status_slot slot;
+    int pad;
+};
+void kt_statusbar_view(struct kt_canvas *canvas, struct kt_rect area,
+                       const struct kt_status_segment *segments, size_t count,
+                       struct kt_style background, const char *separator);
+
+/* ---- key-value view ----------------------------------------------------- */
+
+/* Scrollable key-value inspector with section headers and wrapped values.
+ * Returns total virtual rows; safe to call with canvas == NULL to measure. */
+struct kt_kv_item {
+    const char *key, *value;
+    struct kt_style value_style;
+    bool header;
+};
+struct kt_kv_style {
+    struct kt_style key, value, header, header_rule, separator;
+};
+struct kt_kv_style kt_kv_default_style(void);
+int kt_kv_view(struct kt_canvas *canvas, struct kt_rect area,
+               const struct kt_kv_item *items, size_t count,
+               int key_width, int scroll, const struct kt_kv_style *style);
 
 
 #ifdef __cplusplus
