@@ -25,7 +25,7 @@ static const struct kt_binding form_keys[KT_FORM_ACTIONS] = {
 };
 
 static bool framed(const struct kt_form *f) { return f->title != NULL; }
-static struct kt_rect inside_of(const struct kt_form *f, struct kt_rect area) {
+static struct kt_rect form_inside_of(const struct kt_form *f, struct kt_rect area) {
     return framed(f) ? kt_rect_inset(area, 2, 3, 2, 3) : area;
 }
 
@@ -68,7 +68,7 @@ struct kt_keymap kt_form_keymap(struct kt_form *f) {
 }
 
 void kt_form_place(struct kt_form *f, struct kt_rect area) {
-    struct kt_rect inside = inside_of(f, area);
+    struct kt_rect inside = form_inside_of(f, area);
     size_t i;
     f->area = area;
     for (i = 0; i < f->count; i++) {
@@ -135,7 +135,7 @@ bool kt_form_check(struct kt_form *f) {
     return valid && first_error(f) == KT_NONE;
 }
 
-static enum kt_form_result submit(struct kt_form *f) {
+static enum kt_form_result form_submit(struct kt_form *f) {
     size_t bad;
     if (kt_form_check(f)) return KT_FORM_SUBMITTED;
     bad = first_error(f);
@@ -154,17 +154,17 @@ static enum kt_form_result adjust(struct kt_form *f, int step) {
     return KT_FORM_CHANGED;
 }
 
-static enum kt_form_result move(struct kt_form *f, int step) {
+static enum kt_form_result form_move(struct kt_form *f, int step) {
     if (!f->count) return KT_FORM_HANDLED;
     kt_form_focus(f, (f->focus + f->count + (size_t)(step < 0 ? -1 : 1)) % f->count);
     return KT_FORM_HANDLED;
 }
 
-static enum kt_form_result perform(struct kt_form *f, int action) {
+static enum kt_form_result form_perform(struct kt_form *f, int action) {
     switch (action) {
-    case KT_FORM_NEXT: return move(f, 1);
-    case KT_FORM_PREVIOUS: return move(f, -1);
-    case KT_FORM_SUBMIT: return submit(f);
+    case KT_FORM_NEXT: return form_move(f, 1);
+    case KT_FORM_PREVIOUS: return form_move(f, -1);
+    case KT_FORM_SUBMIT: return form_submit(f);
     case KT_FORM_CANCEL: return KT_FORM_CANCELLED;
     case KT_FORM_LEFT: return adjust(f, -1);
     case KT_FORM_RIGHT: case KT_FORM_FLIP: return adjust(f, 1);
@@ -201,7 +201,7 @@ static size_t option_at(const struct kt_field *field, int x, int left) {
 
 static enum kt_form_result click_field(struct kt_form *f, size_t index, const struct kt_msg *msg, int line) {
     struct kt_field *field = &f->fields[index];
-    struct kt_rect inside = inside_of(f, f->area);
+    struct kt_rect inside = form_inside_of(f, f->area);
     size_t option;
     kt_form_focus(f, index);
     if (line != 1) return KT_FORM_HANDLED;
@@ -213,8 +213,8 @@ static enum kt_form_result click_field(struct kt_form *f, size_t index, const st
     return KT_FORM_CHANGED;
 }
 
-static enum kt_form_result click(struct kt_form *f, const struct kt_msg *msg) {
-    struct kt_rect inside = inside_of(f, f->area);
+static enum kt_form_result form_click(struct kt_form *f, const struct kt_msg *msg) {
+    struct kt_rect inside = form_inside_of(f, f->area);
     size_t i;
     int x, y;
     if (!kt_ui_click(msg, f->area, &x, &y)) return KT_FORM_IGNORED;
@@ -228,9 +228,9 @@ static enum kt_form_result click(struct kt_form *f, const struct kt_msg *msg) {
 enum kt_form_result kt_form_update(struct kt_form *f, const struct kt_msg *msg, struct kt_cmds *cmds) {
     bool consumed;
     int action;
-    if (msg->type == KT_MSG_MOUSE) return click(f, msg);
+    if (msg->type == KT_MSG_MOUSE) return form_click(f, msg);
     action = kt_ui_action(f->keys, KT_FORM_ACTIONS, &f->chord, kt_form_scope(f), msg, &consumed);
-    if (action >= 0) return perform(f, action);
+    if (action >= 0) return form_perform(f, action);
     if (consumed) return KT_FORM_HANDLED;
     return text_input(f, msg, cmds);
 }

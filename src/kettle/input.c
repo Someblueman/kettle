@@ -58,32 +58,42 @@ static bool text_key(struct kt_input *in, struct kt_event *out, size_t offset, u
     return event(in, out, cp, mods);
 }
 
-struct sequence { unsigned values[2]; size_t count; unsigned char final; bool ss3; };
+struct sequence { unsigned values[3]; size_t count; unsigned char final; bool ss3; };
 
 /* Reads one decimal field; false when it is absent or too large. */
 static bool field(const char **cursor, const char *end, unsigned *value) {
     const char *p = *cursor;
     *value = 0;
     while (p < end && *p >= '0' && *p <= '9') {
-        *value = *value * 10U + (unsigned)(*p++ - '0');
-        if (*value > 9999U) return false;
+        unsigned digit = (unsigned)(*p++ - '0');
+        if (*value > (0x10ffffU - digit) / 10U) return false;
+        *value = *value * 10U + digit;
     }
     if (p == *cursor) return false;
     *cursor = p;
     return true;
 }
 
-/* Splits "ESC [ n ; m final" or "ESC O n final" into at most two numbers.
- * False for anything else: private markers, empty or extra fields. */
+/* Splits "ESC [ n ; m ; k final" or "ESC O n final" into at most three numbers.
+ * Accepts Kitty keyboard press event subparameter ":1" on the modifier field
+ * of "CSI code ; mod:1 u". False for private markers, empty, extra, or unknown
+ * subparameter fields. */
 static bool sequence_fields(const struct kt_event *e, struct sequence *s) {
     const char *p = e->bytes + 2, *end = e->bytes + e->length - 1;
     memset(s, 0, sizeof(*s));
     s->ss3 = e->bytes[1] == 'O';
     s->final = (unsigned char)*end;
     while (p < end) {
-        if (s->count == 2 || !field(&p, end, &s->values[s->count])) return false;
+        if (s->count == 3 || !field(&p, end, &s->values[s->count])) return false;
         s->count++;
         if (p == end) break;
+        if (s->final == 'u' && !s->ss3 && s->count == 2 && *p == ':') {
+            unsigned event_type = 0;
+            p++;
+            if (!field(&p, end, &event_type) || event_type != 1U) return false;
+            if (p == end) break;
+            return false;
+        }
         if (*p++ != ';' || p == end) return false;
     }
     return true;
@@ -96,6 +106,27 @@ static bool modifier(unsigned field_value, unsigned *mods) {
     if (bits & 1U) *mods |= KT_MOD_SHIFT;
     if (bits & 10U) *mods |= KT_MOD_ALT;
     if (bits & 4U) *mods |= KT_MOD_CTRL;
+    return true;
+}
+
+/* Maps a Kitty CSI u or modifyOtherKeys codepoint into a kettle key. */
+static bool kitty_key_code(unsigned code, unsigned *mods, uint32_t *key) {
+    switch (code) {
+    case 27: *key = KT_KEY_ESCAPE; return true;
+    case 13: *key = KT_KEY_ENTER; return true;
+    case 9: *key = KT_KEY_TAB; return true;
+    case 127: *key = KT_KEY_BACKSPACE; return true;
+    default: break;
+    }
+    if (code < 32U || code > 0x10ffffU || (code >= 0xd800U && code <= 0xdfffU)) return false;
+    /* Unknown Kitty PUA functional keys stay KT_KEY_SEQUENCE. */
+    if (code >= 57358U && code <= 63743U) return false;
+    if (*mods == KT_MOD_SHIFT && code >= 'a' && code <= 'z') {
+        *key = code - 32U;
+        *mods = 0;
+    } else {
+        *key = code;
+    }
     return true;
 }
 
@@ -132,11 +163,22 @@ static bool letter_modifier(const struct sequence *s, unsigned *mods) {
     return s->ss3 && modifier(s->values[0], mods);
 }
 
-/* "CSI n ~" and "CSI n ; m ~". */
+/* "CSI n ~", "CSI n ; m ~", and xterm modifyOtherKeys "CSI 27 ; m ; code ~". */
 static bool tilde_sequence(const struct sequence *s, uint32_t *key, unsigned *mods) {
     if (s->ss3 || !s->count) return false;
+    if (s->count == 3) {
+        if (s->values[0] != 27U || !modifier(s->values[1], mods)) return false;
+        return kitty_key_code(s->values[2], mods, key);
+    }
     *key = tilde_key(s->values[0]);
     return s->count == 1 || modifier(s->values[1], mods);
+}
+
+/* Kitty keyboard protocol "CSI code u" and "CSI code ; m u". */
+static bool u_sequence(const struct sequence *s, uint32_t *key, unsigned *mods) {
+    if (s->ss3 || !s->count || s->count > 2) return false;
+    if (s->count == 2 && !modifier(s->values[1], mods)) return false;
+    return kitty_key_code(s->values[0], mods, key);
 }
 
 /* Keys named by their final letter; "CSI Z" is Tab with Shift. */
@@ -153,7 +195,9 @@ static void name_key(struct kt_event *out) {
     uint32_t key = KT_KEY_SEQUENCE;
     bool known;
     if (!sequence_fields(out, &s)) return;
-    known = s.final == '~' ? tilde_sequence(&s, &key, &mods) : letter_sequence(&s, &key, &mods);
+    if (s.final == '~') known = tilde_sequence(&s, &key, &mods);
+    else if (s.final == 'u') known = u_sequence(&s, &key, &mods);
+    else known = letter_sequence(&s, &key, &mods);
     if (!known || key == KT_KEY_SEQUENCE) return;
     out->key = key; out->mods = mods;
 }

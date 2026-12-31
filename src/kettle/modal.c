@@ -33,7 +33,7 @@ struct kt_rect kt_modals_rect(const struct kt_modals *m, size_t index, struct kt
     return r;
 }
 
-static void place(struct kt_modals *m, size_t index) {
+static void modal_place(struct kt_modals *m, size_t index) {
     const struct kt_modal *modal = &m->stack[index];
     if (modal->place) modal->place(modal->component, kt_modals_rect(m, index, m->area));
 }
@@ -41,13 +41,13 @@ static void place(struct kt_modals *m, size_t index) {
 void kt_modals_place(struct kt_modals *m, struct kt_rect area) {
     size_t i;
     m->area = area;
-    for (i = 0; i < m->count; i++) place(m, i);
+    for (i = 0; i < m->count; i++) modal_place(m, i);
 }
 
 bool kt_modals_push(struct kt_modals *m, const struct kt_modal *modal) {
     if (m->count == KT_MODALS_MAX || !modal->update || !modal->view) return false;
     m->stack[m->count++] = *modal;
-    place(m, m->count - 1);
+    modal_place(m, m->count - 1);
     return true;
 }
 

@@ -71,26 +71,26 @@ static struct text_row row_from(const struct kt_textarea *t, const struct text_r
 }
 
 /* A text that ends in the break after a full row has an empty row last. */
-static bool last_row(const struct kt_textarea *t, struct text_row row) { return row.end >= t->length; }
+static bool ta_last_row(const struct kt_textarea *t, struct text_row row) { return row.end >= t->length; }
 
 /* The row the cursor is on, and that row's number. */
 static struct text_row cursor_row(const struct kt_textarea *t, int room, int *number) {
     struct text_row row = row_from(t, NULL, room);
     *number = 0;
-    while (!last_row(t, row) && row.next <= t->cursor) { row = row_from(t, &row, room); ++*number; }
+    while (!ta_last_row(t, row) && row.next <= t->cursor) { row = row_from(t, &row, room); ++*number; }
     return row;
 }
 
 static struct text_row row_number(const struct kt_textarea *t, int room, int number) {
     struct text_row row = row_from(t, NULL, room);
-    while (number-- > 0 && !last_row(t, row)) row = row_from(t, &row, room);
+    while (number-- > 0 && !ta_last_row(t, row)) row = row_from(t, &row, room);
     return row;
 }
 
 int kt_textarea_height(const struct kt_textarea *t, int width) {
     struct text_row row = row_from(t, NULL, room_in(width));
     int rows = 1;
-    for (; !last_row(t, row); rows++) row = row_from(t, &row, room_in(width));
+    for (; !ta_last_row(t, row); rows++) row = row_from(t, &row, room_in(width));
     return rows;
 }
 
@@ -100,12 +100,12 @@ static struct text_row rows_and_cursor(const struct kt_textarea *t, int room, in
     int num = 0;
     bool got = false;
     for (;;) {
-        if (!got && (last_row(t, row) || row.next > t->cursor)) {
+        if (!got && (ta_last_row(t, row) || row.next > t->cursor)) {
             found = row;
             *cursor_num = num;
             got = true;
         }
-        if (last_row(t, row)) break;
+        if (ta_last_row(t, row)) break;
         row = row_from(t, &row, room);
         num++;
     }
@@ -113,7 +113,7 @@ static struct text_row rows_and_cursor(const struct kt_textarea *t, int room, in
     return found;
 }
 
-static void keep_cursor_visible(struct kt_textarea *t) {
+static void ta_keep_cursor_visible(struct kt_textarea *t) {
     int number = 0, rows = 1, height = t->area.height;
     if (height < 1) return;
     (void)rows_and_cursor(t, room_in(t->area.width), &number, &rows);
@@ -125,16 +125,16 @@ static void keep_cursor_visible(struct kt_textarea *t) {
 
 /* ---- editing ------------------------------------------------------------- */
 
-static enum kt_textarea_result moved(struct kt_textarea *t, size_t cursor) {
+static enum kt_textarea_result ta_moved(struct kt_textarea *t, size_t cursor) {
     t->cursor = cursor;
     t->goal = -1;
-    keep_cursor_visible(t);
+    ta_keep_cursor_visible(t);
     return KT_TEXTAREA_HANDLED;
 }
 
-static enum kt_textarea_result changed(struct kt_textarea *t) { (void)moved(t, t->cursor); return KT_TEXTAREA_CHANGED; }
+static enum kt_textarea_result ta_changed(struct kt_textarea *t) { (void)ta_moved(t, t->cursor); return KT_TEXTAREA_CHANGED; }
 
-static bool insert_bytes(struct kt_textarea *t, const char *bytes, size_t n) {
+static bool ta_insert_bytes(struct kt_textarea *t, const char *bytes, size_t n) {
     if (!n) return false;
     if (t->length + n + 1 > t->capacity) return false;
     memmove(t->buffer + t->cursor + n, t->buffer + t->cursor, t->length - t->cursor + 1);
@@ -144,10 +144,10 @@ static bool insert_bytes(struct kt_textarea *t, const char *bytes, size_t n) {
     return true;
 }
 
-static bool insert_scalar(struct kt_textarea *t, uint32_t cp) {
+static bool ta_insert_scalar(struct kt_textarea *t, uint32_t cp) {
     char bytes[4];
     size_t n = kt_utf8_encode(cp, bytes);
-    return insert_bytes(t, bytes, n);
+    return ta_insert_bytes(t, bytes, n);
 }
 
 /* "\r\n" and a bare "\r", as terminals paste them, are one line break. */
@@ -156,7 +156,7 @@ bool kt_textarea_insert(struct kt_textarea *t, const char *bytes, size_t length)
     if (!added) return false;
     t->cursor += added;
     t->length += added;
-    (void)changed(t);
+    (void)ta_changed(t);
     return true;
 }
 
@@ -164,19 +164,19 @@ void kt_textarea_set(struct kt_textarea *t, const char *text) {
     if (!text) text = "";
     t->length = t->cursor = 0;
     t->top = 0;
-    if (!kt_textarea_insert(t, text, strlen(text))) (void)changed(t);
+    if (!kt_textarea_insert(t, text, strlen(text))) (void)ta_changed(t);
 }
 
-static enum kt_textarea_result erase(struct kt_textarea *t, size_t from, size_t to) {
+static enum kt_textarea_result ta_erase(struct kt_textarea *t, size_t from, size_t to) {
     if (to <= from) return KT_TEXTAREA_HANDLED;
     memmove(t->buffer + from, t->buffer + to, t->length - to + 1);
     t->length -= to - from;
     t->cursor = from;
-    return changed(t);
+    return ta_changed(t);
 }
 
 /* The start and the end of the line, line breaks being its limits. */
-static size_t line_start(const struct kt_textarea *t) {
+static size_t ta_line_start(const struct kt_textarea *t) {
     size_t at = t->cursor;
     while (at && t->buffer[at - 1] != '\n') at--;
     return at;
@@ -187,38 +187,38 @@ static size_t line_end(const struct kt_textarea *t) { return t->cursor + strcspn
  * inside a word shares its end with the next one's start: stay before it. */
 static size_t at_column(const struct kt_textarea *t, struct text_row row, int column) {
     size_t at = row.at + kt_text_fit(t->buffer + row.at, row.end - row.at, column < 0 ? 0 : column, NULL);
-    return at == row.next && at > row.at && !last_row(t, row) ? kt_ui_before(t->buffer, at) : at;
+    return at == row.next && at > row.at && !ta_last_row(t, row) ? kt_ui_before(t->buffer, at) : at;
 }
 
 static enum kt_textarea_result step_row(struct kt_textarea *t, int delta) {
     int number, room = room_in(t->area.width), goal;
     struct text_row row = cursor_row(t, room, &number);
     goal = t->goal >= 0 ? t->goal : kt_ui_columns(t->buffer, row.at, t->cursor);
-    if (delta < 0 && !number) return moved(t, 0);
-    if (delta > 0 && last_row(t, row)) return moved(t, t->length);
-    (void)moved(t, at_column(t, row_number(t, room, number + delta), goal));
+    if (delta < 0 && !number) return ta_moved(t, 0);
+    if (delta > 0 && ta_last_row(t, row)) return ta_moved(t, t->length);
+    (void)ta_moved(t, at_column(t, row_number(t, room, number + delta), goal));
     t->goal = goal;
     return KT_TEXTAREA_HANDLED;
 }
 
-static enum kt_textarea_result perform(struct kt_textarea *t, int action) {
+static enum kt_textarea_result ta_perform(struct kt_textarea *t, int action) {
     const char *text = t->buffer;
     size_t at = t->cursor;
     switch (action) {
-    case KT_TEXTAREA_LEFT: return moved(t, kt_ui_before(text, at));
-    case KT_TEXTAREA_RIGHT: return moved(t, kt_ui_after(text, t->length, at));
+    case KT_TEXTAREA_LEFT: return ta_moved(t, kt_ui_before(text, at));
+    case KT_TEXTAREA_RIGHT: return ta_moved(t, kt_ui_after(text, t->length, at));
     case KT_TEXTAREA_UP: return step_row(t, -1);
     case KT_TEXTAREA_DOWN: return step_row(t, 1);
-    case KT_TEXTAREA_WORD_LEFT: return moved(t, kt_ui_word_left(text, at));
-    case KT_TEXTAREA_WORD_RIGHT: return moved(t, kt_ui_word_right(text, t->length, at));
-    case KT_TEXTAREA_HOME: return moved(t, line_start(t));
-    case KT_TEXTAREA_END: return moved(t, line_end(t));
-    case KT_TEXTAREA_BACKSPACE: return erase(t, kt_ui_before(text, at), at);
-    case KT_TEXTAREA_DELETE: return erase(t, at, kt_ui_after(text, t->length, at));
-    case KT_TEXTAREA_DELETE_WORD: return erase(t, kt_ui_word_left(text, at), at);
-    case KT_TEXTAREA_DELETE_START: return erase(t, line_start(t), at);
-    case KT_TEXTAREA_DELETE_END: return erase(t, at, line_end(t));
-    case KT_TEXTAREA_NEWLINE: return insert_scalar(t, '\n') ? changed(t) : KT_TEXTAREA_HANDLED;
+    case KT_TEXTAREA_WORD_LEFT: return ta_moved(t, kt_ui_word_left(text, at));
+    case KT_TEXTAREA_WORD_RIGHT: return ta_moved(t, kt_ui_word_right(text, t->length, at));
+    case KT_TEXTAREA_HOME: return ta_moved(t, ta_line_start(t));
+    case KT_TEXTAREA_END: return ta_moved(t, line_end(t));
+    case KT_TEXTAREA_BACKSPACE: return ta_erase(t, kt_ui_before(text, at), at);
+    case KT_TEXTAREA_DELETE: return ta_erase(t, at, kt_ui_after(text, t->length, at));
+    case KT_TEXTAREA_DELETE_WORD: return ta_erase(t, kt_ui_word_left(text, at), at);
+    case KT_TEXTAREA_DELETE_START: return ta_erase(t, ta_line_start(t), at);
+    case KT_TEXTAREA_DELETE_END: return ta_erase(t, at, line_end(t));
+    case KT_TEXTAREA_NEWLINE: return ta_insert_scalar(t, '\n') ? ta_changed(t) : KT_TEXTAREA_HANDLED;
     case KT_TEXTAREA_SUBMIT: return KT_TEXTAREA_SUBMITTED;
     default: return KT_TEXTAREA_HANDLED;
     }
@@ -232,12 +232,12 @@ enum kt_textarea_result kt_textarea_update(struct kt_textarea *t, const struct k
     if (msg->type == KT_MSG_PASTE)
         return kt_textarea_insert(t, msg->u.paste.bytes, msg->u.paste.length) ? KT_TEXTAREA_CHANGED : KT_TEXTAREA_HANDLED;
     if (kt_ui_click(msg, t->area, &x, &y))
-        return moved(t, at_column(t, row_number(t, room_in(t->area.width), t->top + y), x - BAR));
+        return ta_moved(t, at_column(t, row_number(t, room_in(t->area.width), t->top + y), x - BAR));
     action = kt_ui_action(t->keys, KT_TEXTAREA_ACTIONS, &t->chord, 1, msg, &consumed);
-    if (action >= 0) return perform(t, action);
+    if (action >= 0) return ta_perform(t, action);
     if (consumed) return KT_TEXTAREA_HANDLED;
     if (msg->type == KT_MSG_KEY && kt_event_text(&msg->u.event))
-        return insert_scalar(t, msg->u.event.key) ? changed(t) : KT_TEXTAREA_HANDLED;
+        return ta_insert_scalar(t, msg->u.event.key) ? ta_changed(t) : KT_TEXTAREA_HANDLED;
     return KT_TEXTAREA_IGNORED;
 }
 
@@ -258,7 +258,7 @@ void kt_textarea_init(struct kt_textarea *t, char *buffer, size_t capacity) {
 
 void kt_textarea_place(struct kt_textarea *t, struct kt_rect r) {
     t->area = r;
-    keep_cursor_visible(t);
+    ta_keep_cursor_visible(t);
 }
 
 /* A glyph wider than the row can occupy the last cursor cell too.
@@ -280,7 +280,7 @@ bool kt_textarea_cursor(const struct kt_textarea *t, int *x, int *y) {
 
 /* ---- view ---------------------------------------------------------------- */
 
-static void draw_row(const struct kt_textarea *t, struct kt_canvas *canvas, struct kt_rect r, struct text_row row) {
+static void ta_draw_row(const struct kt_textarea *t, struct kt_canvas *canvas, struct kt_rect r, struct text_row row) {
     int x = r.x + BAR;
     size_t at = row.at;
     while (at < row.end) {
@@ -299,13 +299,13 @@ void kt_textarea_view(const struct kt_textarea *t, struct kt_canvas *canvas, str
     bool got_top = false, got_cursor = false;
     if (r.width <= BAR || r.height < 1) return;
     for (;;) {
-        if (!got_top && (index == t->top || last_row(t, scan))) { row = scan; got_top = true; }
-        if (!got_cursor && (last_row(t, scan) || scan.next > t->cursor)) {
+        if (!got_top && (index == t->top || ta_last_row(t, scan))) { row = scan; got_top = true; }
+        if (!got_cursor && (ta_last_row(t, scan) || scan.next > t->cursor)) {
             at_cursor = scan;
             number = index;
             got_cursor = true;
         }
-        if ((got_top && got_cursor) || last_row(t, scan)) break;
+        if ((got_top && got_cursor) || ta_last_row(t, scan)) break;
         scan = row_from(t, &scan, room);
         index++;
     }
@@ -316,8 +316,8 @@ void kt_textarea_view(const struct kt_textarea *t, struct kt_canvas *canvas, str
         (void)kt_text_aligned(canvas, (struct kt_rect){r.x + BAR, r.y, r.width - BAR, 1}, t->placeholder, KT_ALIGN_LEFT,
                               t->style.placeholder);
     for (y = 0; y < r.height; y++) {
-        draw_row(t, canvas, (struct kt_rect){r.x, r.y + y, r.width, 1}, row);
-        if (last_row(t, row)) break;
+        ta_draw_row(t, canvas, (struct kt_rect){r.x, r.y + y, r.width, 1}, row);
+        if (ta_last_row(t, row)) break;
         row = row_from(t, &row, room);
     }
     y = number - t->top;

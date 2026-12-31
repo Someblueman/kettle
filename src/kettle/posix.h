@@ -5,6 +5,14 @@
  * is only for output that is not a program, such as a report sized to the
  * terminal it is printed on. */
 #include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 /* Size of the terminal on standard output, capped at 512 x 256. */
 bool kt_terminal_size(int *columns, int *rows);
+
+#ifdef __cplusplus
+}
+#endif
 #endif

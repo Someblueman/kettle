@@ -28,7 +28,7 @@ static void control(struct kt_terminal_model *t, unsigned char b) {
     }
 }
 
-static void escape(struct kt_terminal_model *t, unsigned char b) {
+static void term_escape(struct kt_terminal_model *t, unsigned char b) {
     struct kt_screen *s = kt_term_screen(t);
     t->parser_state = GROUND;
     switch (b) {
@@ -79,7 +79,7 @@ static void consume(struct kt_terminal_model *t, unsigned char b) {
         if (t->charset_target < 2) t->graphics[t->charset_target] = b == '0';
         t->parser_state = GROUND; return;
     }
-    if (t->parser_state == ESCAPE) { escape(t, b); return; }
+    if (t->parser_state == ESCAPE) { term_escape(t, b); return; }
     if (t->parser_state == CSI) {
         unsigned i = t->parameter_count - 1;
         if (b == '?' && i == 0 && !t->parameter_present[0] && !t->private_mode) t->private_mode = true;

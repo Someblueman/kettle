@@ -12,7 +12,7 @@
 #define DEFAULT_OUTPUT (1024U * 1024U)
 #define DEFAULT_GRACE_MS 500
 
-static uint64_t now(const struct kt_program *p) { return p->backend->now(p->context); }
+static uint64_t child_now(const struct kt_program *p) { return p->backend->now(p->context); }
 
 static void child_remove(struct kt_program *p, size_t index) {
     memmove(p->children + index, p->children + index + 1,
@@ -42,7 +42,7 @@ void kt_child_start(struct kt_program *p, uint64_t id, uint64_t tag, const struc
     child.grace = (uint64_t)(spawn->grace_ms > 0 ? spawn->grace_ms : DEFAULT_GRACE_MS);
     child.leave = spawn->on_exit == KT_SPAWN_LEAVE;
     child.kill_at = child.abandon_at = KT_NEVER;
-    child.budget_at = spawn->budget_ms > 0 ? now(p) + (uint64_t)spawn->budget_ms : KT_NEVER;
+    child.budget_at = spawn->budget_ms > 0 ? child_now(p) + (uint64_t)spawn->budget_ms : KT_NEVER;
     if (!p->running || !p->backend->spawn(p->context, spawn, id, tag, &child.pid, &child.fd)) {
         child.failed = true;
         child_report(p, &child, 127);
@@ -89,7 +89,7 @@ static void child_stop(struct kt_program *p, struct kt_child *child) {
     if (child->stopping) return;
     child->stopping = true;
     child->budget_at = KT_NEVER;
-    child->kill_at = now(p) + child->grace;
+    child->kill_at = child_now(p) + child->grace;
     p->backend->child_signal(p->context, child->pid, SIGTERM);
 }
 
@@ -120,7 +120,7 @@ static bool child_service(struct kt_program *p, struct kt_child *child, bool rea
 }
 
 void kt_children_service(struct kt_program *p, const struct pollfd *fds) {
-    uint64_t time = now(p);
+    uint64_t time = child_now(p);
     size_t i = 0, slot;
     for (slot = 0; i < p->child_count; slot++) {
         struct kt_child *child = &p->children[i];
@@ -172,7 +172,7 @@ static bool children_wait(struct kt_program *p) {
     struct kt_ready ready = {false, false, 0};
     struct kt_msg dropped;
     size_t i, count = 2 + p->child_count;
-    uint64_t at = kt_children_deadline(p), time = now(p);
+    uint64_t at = kt_children_deadline(p), time = child_now(p);
     struct pollfd *fds = p->fds;  /* reserved before starting the child */
     int timeout = at <= time ? 0 : at - time < 1000 ? (int)(at - time) : 1000;
     memset(fds, 0, count * sizeof(*fds));

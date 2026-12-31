@@ -423,6 +423,31 @@ static void tree_scroll(void) {
     CHECK(kt_tree_scroll(&tree, 9, 0) == 9);
 }
 
+static void kitty_and_modify_other_keys(void) {
+    static const struct key_case cases[] = {
+        K("\033[97u", 'a', 0),
+        K("\033[97;5u", 'a', CTRL),
+        K("\033[97;2u", 'A', 0),
+        K("\033[97;6u", 'a', CTRL | SHIFT),
+        K("\033[27u", KT_KEY_ESCAPE, 0),
+        K("\033[13;2u", KT_KEY_ENTER, SHIFT),
+        K("\033[9;5u", KT_KEY_TAB, CTRL),
+        K("\033[127;3u", KT_KEY_BACKSPACE, ALT),
+        K("\033[233;3u", 0xe9, ALT),
+        K("\033[128512u", 0x1f600, 0),
+        K("\033[97;5:1u", 'a', CTRL),
+        K("\033[97;5:2u", KT_KEY_SEQUENCE, 0),
+        K("\033[57358u", KT_KEY_SEQUENCE, 0),
+        K("\033[27;5;97~", 'a', CTRL),
+        K("\033[27;2;13~", KT_KEY_ENTER, SHIFT),
+        K("\033[27;2;97~", 'A', 0),
+        K("\033[27;3;127~", KT_KEY_BACKSPACE, ALT),
+        K("\033[27;0;97~", KT_KEY_SEQUENCE, 0),
+        K("\033[27;5;57358~", KT_KEY_SEQUENCE, 0),
+    };
+    KEYS(cases);
+}
+
 int main(void) {
     control_bytes();
     printable_keys();
@@ -431,6 +456,7 @@ int main(void) {
     modified_keys();
     alt_keys();
     unnamed_sequences();
+    kitty_and_modify_other_keys();
     flush_cases();
     flush_partial_text();
     escape_restarts();
@@ -442,8 +468,8 @@ int main(void) {
     event_predicates();
     tree_cases();
     tree_scroll();
-    puts("input/tree: control, named, function, modified and Alt keys byte by byte, timeouts, Escape restarts, "
-         "fragmented mouse, paste isolation and end, legacy/overlong input, raw bytes, focus, collapse and "
-         "selection bounds passed");
+    puts("input/tree: control, named, function, modified, Alt, Kitty and modifyOtherKeys byte by byte, timeouts, "
+         "Escape restarts, fragmented mouse, paste isolation and end, legacy/overlong input, raw bytes, focus, "
+         "collapse and selection bounds passed");
     return 0;
 }

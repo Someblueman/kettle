@@ -60,9 +60,11 @@ static int clipped(int value, int maximum) {
 bool kt_frame_resize(struct kt_program *p, int columns, int rows) {
     size_t count;
     struct kt_cell *cells, *previous;
+    bool inline_mode = !p->options.alt_screen && p->options.inline_rows > 0;
     p->terminal_columns = columns; p->terminal_rows = rows;
     columns = clipped(columns, p->options.max_columns);
     rows = clipped(rows, p->options.max_rows);
+    if (inline_mode && rows > p->options.inline_rows) rows = p->options.inline_rows;
     count = (size_t)columns * (size_t)rows;
     if (count != p->cell_capacity) {
         cells = kt_program_allocate(p, p->cells, count * sizeof(*cells));
@@ -75,6 +77,7 @@ bool kt_frame_resize(struct kt_program *p, int columns, int rows) {
     if (!kt_init(&p->canvas, p->cells, count, columns, rows, !p->options.ascii) ||
         !kt_present_init(&p->presenter, p->previous, count)) return false;
     p->presenter.overwrite = true;
+    p->presenter.inline_mode = inline_mode;
     return true;
 }
 
@@ -121,6 +124,37 @@ static void title_emit(struct kt_program *p, struct kt_sink *sink, const struct 
     memcpy(on->title, frame->title, sizeof(on->title));
 }
 
+static void clipboard_emit(struct kt_program *p, struct kt_sink *sink) {
+    static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const unsigned char *src = (const unsigned char *)p->clipboard;
+    size_t len = p->clipboard_length, i = 0;
+    char out[64];
+    if (!p->clipboard) return;
+    (void)kt_sink_bytes(sink, "\033]52;c;", 7);
+    while (i < len) {
+        size_t o = 0;
+        while (i < len && o + 4 <= sizeof(out)) {
+            unsigned a = src[i++];
+            unsigned b = i < len ? src[i] : 0;
+            bool has_b = i < len;
+            unsigned c;
+            bool has_c;
+            if (has_b) i++;
+            c = i < len ? src[i] : 0;
+            has_c = i < len;
+            if (has_c) i++;
+            out[o++] = alphabet[a >> 2];
+            out[o++] = alphabet[((a & 3U) << 4) | (b >> 4)];
+            out[o++] = has_b ? alphabet[((b & 15U) << 2) | (c >> 6)] : '=';
+            out[o++] = has_c ? alphabet[c & 63U] : '=';
+        }
+        (void)kt_sink_bytes(sink, out, o);
+    }
+    (void)kt_sink_bytes(sink, "\033\\", 2);
+    p->clipboard = kt_program_allocate(p, p->clipboard, 0);
+    p->clipboard_length = 0;
+}
+
 static void modes_forget(struct kt_program *p) {
     memset(&p->applied, 0, sizeof(p->applied));
     p->reassert = false;
@@ -142,8 +176,19 @@ static void modes_emit(struct kt_program *p, struct kt_sink *sink, const struct 
         on->titled = titled;
     }
     if (!on->screen) {
-        if (p->options.alt_screen) (void)kt_sink_bytes(sink, "\033[?1049h", 8);
-        (void)kt_sink_bytes(sink, "\033[H\033[2J", 7);
+        if (p->presenter.inline_mode) {
+            int row;
+            for (row = 1; row < p->canvas.height; row++) (void)kt_sink_bytes(sink, "\r\n", 2);
+            if (p->canvas.height > 1) {
+                (void)kt_sink_bytes(sink, "\033[", 2);
+                (void)kt_sink_uint(sink, (unsigned)(p->canvas.height - 1));
+                (void)kt_sink_bytes(sink, "A", 1);
+            }
+            (void)kt_sink_bytes(sink, "\r\0337", 3);
+        } else {
+            if (p->options.alt_screen) (void)kt_sink_bytes(sink, "\033[?1049h", 8);
+            (void)kt_sink_bytes(sink, "\033[H\033[2J", 7);
+        }
         on->screen = true;
         kt_present_invalidate(&p->presenter);
     }
@@ -151,6 +196,7 @@ static void modes_emit(struct kt_program *p, struct kt_sink *sink, const struct 
     on->mouse = frame->mouse;
     toggle(sink, &on->paste, p->options.bracketed_paste, "\033[?2004h", "\033[?2004l");
     toggle(sink, &on->focus, p->options.focus_events, "\033[?1004h", "\033[?1004l");
+    toggle(sink, &on->kitty_keyboard, p->options.kitty_keyboard, "\033[>1u", "\033[<u");
     title_emit(p, sink, frame);
 }
 
@@ -164,7 +210,23 @@ static void cursor_emit(struct kt_program *p, struct kt_sink *sink, const struct
         toggle(sink, &on->cursor_hidden, true, "\033[?25l", "\033[?25h");
         return;
     }
-    if (moved) (void)kt_sink_cup(sink, frame->cursor_y + 1, frame->cursor_x + 1);
+    if (moved) {
+        if (p->presenter.inline_mode) {
+            (void)kt_sink_bytes(sink, "\0338", 2);
+            if (frame->cursor_y > 0) {
+                (void)kt_sink_bytes(sink, "\033[", 2);
+                (void)kt_sink_uint(sink, (unsigned)frame->cursor_y);
+                (void)kt_sink_bytes(sink, "B", 1);
+            }
+            if (frame->cursor_x > 0) {
+                (void)kt_sink_bytes(sink, "\033[", 2);
+                (void)kt_sink_uint(sink, (unsigned)frame->cursor_x);
+                (void)kt_sink_bytes(sink, "C", 1);
+            }
+        } else {
+            (void)kt_sink_cup(sink, frame->cursor_y + 1, frame->cursor_x + 1);
+        }
+    }
     toggle(sink, &on->cursor_hidden, false, "\033[?25l", "\033[?25h");
     on->cursor_x = frame->cursor_x; on->cursor_y = frame->cursor_y;
 }
@@ -188,11 +250,19 @@ static size_t leave_sequence(const struct kt_program *p, char *out) {
     if (on->mouse != KT_MOUSE_OFF) used = append(out, used, "\033[?1006l");
     if (on->paste) used = append(out, used, "\033[?2004l");
     if (on->focus) used = append(out, used, "\033[?1004l");
+    if (on->kitty_keyboard) used = append(out, used, "\033[<u");
     if (on->titled) used = append(out, used, "\033[23;2t");
     if (on->cursor_hidden) used = append(out, used, "\033[?25h");
     /* Without the alternate screen the last frame stays; the shell prompt
      * continues below it. */
-    snprintf(park, sizeof(park), "\033[%d;1H\r\n", p->terminal_rows > 0 ? p->terminal_rows : 1);
+    if (p->presenter.inline_mode) {
+        if (p->canvas.height > 1)
+            snprintf(park, sizeof(park), "\0338\033[%dB\r\n", p->canvas.height - 1);
+        else
+            snprintf(park, sizeof(park), "\0338\r\n");
+    } else {
+        snprintf(park, sizeof(park), "\033[%d;1H\r\n", p->terminal_rows > 0 ? p->terminal_rows : 1);
+    }
     return append(out, used, p->options.alt_screen ? "\033[?1049l" : park);
 }
 
@@ -233,7 +303,7 @@ static void margin_erase(struct kt_program *p, struct kt_sink *sink) {
 static bool cells_emit(struct kt_program *p, struct kt_sink *sink) {
     bool full = !p->presenter.valid;
     if (!kt_present_sink(&p->presenter, &p->canvas, sink, &p->paint)) return false;
-    if (full) margin_erase(p, sink);
+    if (full && !p->presenter.inline_mode) margin_erase(p, sink);
     return !sink->error;
 }
 
@@ -265,6 +335,7 @@ bool kt_frame_render(struct kt_program *p) {
         return false;
     }
     cursor_emit(p, &sink, &frame, sink.length != start);
+    clipboard_emit(p, &sink);
     end = sink.length;
     p->out_bytes = sink.data;
     p->out_capacity = sink.capacity;

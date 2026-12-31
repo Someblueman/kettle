@@ -4,24 +4,24 @@
 /* Rows of columns over the caller's data. Rows are one line each; the
  * selection, scrolling and marks are the list's. */
 
-#define NAV KT_TABLE_SCOPE_BROWSE
-#define MOVE "Move"
+#define TABLE_NAV KT_TABLE_SCOPE_BROWSE
+#define TABLE_MOVE "Move"
 
 static const struct kt_binding table_keys[KT_TABLE_ACTIONS] = {
-    KT_UI_ROW(KT_TABLE_UP, "table.up", "select", NAV, MOVE, 3, 2, KT_UI_CHORD(KT_KEY_UP, 0), KT_UI_CHORD('k', 0)),
-    KT_UI_ROW(KT_TABLE_DOWN, "table.down", "select", NAV, MOVE, 3, 2, KT_UI_CHORD(KT_KEY_DOWN, 0),
+    KT_UI_ROW(KT_TABLE_UP, "table.up", "select", TABLE_NAV, TABLE_MOVE, 3, 2, KT_UI_CHORD(KT_KEY_UP, 0), KT_UI_CHORD('k', 0)),
+    KT_UI_ROW(KT_TABLE_DOWN, "table.down", "select", TABLE_NAV, TABLE_MOVE, 3, 2, KT_UI_CHORD(KT_KEY_DOWN, 0),
               KT_UI_CHORD('j', 0)),
-    KT_UI_ROW(KT_TABLE_PAGE_UP, "table.page_up", "page", NAV, MOVE, -1, 2, KT_UI_CHORD(KT_KEY_PAGE_UP, 0),
+    KT_UI_ROW(KT_TABLE_PAGE_UP, "table.page_up", "page", TABLE_NAV, TABLE_MOVE, -1, 2, KT_UI_CHORD(KT_KEY_PAGE_UP, 0),
               KT_UI_CHORD('b', KT_MOD_CTRL)),
-    KT_UI_ROW(KT_TABLE_PAGE_DOWN, "table.page_down", "page", NAV, MOVE, -1, 2, KT_UI_CHORD(KT_KEY_PAGE_DOWN, 0),
+    KT_UI_ROW(KT_TABLE_PAGE_DOWN, "table.page_down", "page", TABLE_NAV, TABLE_MOVE, -1, 2, KT_UI_CHORD(KT_KEY_PAGE_DOWN, 0),
               KT_UI_CHORD('f', KT_MOD_CTRL)),
-    KT_UI_ROW(KT_TABLE_TOP, "table.top", "first", NAV, MOVE, -1, 2, KT_UI_CHORD(KT_KEY_HOME, 0), KT_UI_CHORD('g', 0)),
-    KT_UI_ROW(KT_TABLE_BOTTOM, "table.bottom", "last", NAV, MOVE, -1, 2, KT_UI_CHORD(KT_KEY_END, 0),
+    KT_UI_ROW(KT_TABLE_TOP, "table.top", "first", TABLE_NAV, TABLE_MOVE, -1, 2, KT_UI_CHORD(KT_KEY_HOME, 0), KT_UI_CHORD('g', 0)),
+    KT_UI_ROW(KT_TABLE_BOTTOM, "table.bottom", "last", TABLE_NAV, TABLE_MOVE, -1, 2, KT_UI_CHORD(KT_KEY_END, 0),
               KT_UI_CHORD('G', 0)),
-    KT_UI_ROW(KT_TABLE_CHOOSE, "table.choose", "open", NAV, MOVE, 2, 1, KT_UI_CHORD(KT_KEY_ENTER, 0), KT_UI_NO_CHORD),
-    KT_UI_ROW(KT_TABLE_SORT, "table.sort", "sort", KT_TABLE_SCOPE_SORTABLE, MOVE, 0, 1, KT_UI_CHORD('s', 0),
+    KT_UI_ROW(KT_TABLE_CHOOSE, "table.choose", "open", TABLE_NAV, TABLE_MOVE, 2, 1, KT_UI_CHORD(KT_KEY_ENTER, 0), KT_UI_NO_CHORD),
+    KT_UI_ROW(KT_TABLE_SORT, "table.sort", "sort", KT_TABLE_SCOPE_SORTABLE, TABLE_MOVE, 0, 1, KT_UI_CHORD('s', 0),
               KT_UI_NO_CHORD),
-    KT_UI_ROW(KT_TABLE_REVERSE, "table.reverse", "reverse", KT_TABLE_SCOPE_SORTABLE, MOVE, -1, 1,
+    KT_UI_ROW(KT_TABLE_REVERSE, "table.reverse", "reverse", KT_TABLE_SCOPE_SORTABLE, TABLE_MOVE, -1, 1,
               KT_UI_CHORD('S', 0), KT_UI_NO_CHORD),
 };
 
@@ -29,13 +29,13 @@ static size_t columns_of(const struct kt_table *t) {
     return t->column_count < KT_TABLE_COLUMNS ? t->column_count : KT_TABLE_COLUMNS;
 }
 
-static struct kt_ui_rows rows_of(const struct kt_table *t) {
+static struct kt_ui_rows table_rows_of(const struct kt_table *t) {
     return (struct kt_ui_rows){t->count, NULL, NULL};
 }
 
 /* The area less the header, the status line and the scroll bar's column. */
-static struct kt_rect body_of(const struct kt_table *t, struct kt_rect area) {
-    struct kt_ui_rows rows = rows_of(t);
+static struct kt_rect table_body_of(const struct kt_table *t, struct kt_rect area) {
+    struct kt_ui_rows rows = table_rows_of(t);
     if (t->header) (void)kt_rect_cut(area, KT_SIDE_TOP, 1, &area);
     if (t->status_line && area.height > 1) (void)kt_rect_cut(area, KT_SIDE_BOTTOM, 1, &area);
     if (t->scrollbar && kt_ui_bottom_top(&rows, area.height) > 0) (void)kt_rect_cut(area, KT_SIDE_RIGHT, 1, &area);
@@ -47,30 +47,30 @@ void kt_table_columns(const struct kt_table *t, struct kt_rect area, struct kt_r
     size_t i, n = columns_of(t);
     for (i = 0; i < n; i++) constraints[i] = t->columns[i].width;
     /* Two columns for the selection bar, one spare at the right. */
-    kt_rect_columns(kt_rect_inset(body_of(t, area), 0, 1, 0, 2), t->gap, constraints, n, parts);
+    kt_rect_columns(kt_rect_inset(table_body_of(t, area), 0, 1, 0, 2), t->gap, constraints, n, parts);
     for (i = 0; i < n; i++) { parts[i].y = area.y; parts[i].height = 1; }
 }
 
-static void reveal(struct kt_table *t) {
-    struct kt_ui_rows rows = rows_of(t);
-    int height = body_of(t, t->area).height;
+static void table_reveal(struct kt_table *t) {
+    struct kt_ui_rows rows = table_rows_of(t);
+    int height = table_body_of(t, t->area).height;
     size_t last = kt_ui_bottom_top(&rows, height);
     if (t->top > last) t->top = last;
     if (t->selected != KT_NONE) t->top = kt_ui_scroll_to(&rows, t->top, t->selected, height);
 }
 
-static enum kt_table_result select_row(struct kt_table *t, long row) {
+static enum kt_table_result table_select_row(struct kt_table *t, long row) {
     size_t before = t->selected;
     if (!t->count) return KT_TABLE_HANDLED;
     if (row < 0) row = 0;
     if ((size_t)row >= t->count) row = (long)t->count - 1;
     t->selected = (size_t)row;
-    reveal(t);
+    table_reveal(t);
     return t->selected != before ? KT_TABLE_MOVED : KT_TABLE_HANDLED;
 }
 
-static long page(const struct kt_table *t) {
-    int height = body_of(t, t->area).height;
+static long table_page(const struct kt_table *t) {
+    int height = table_body_of(t, t->area).height;
     return height > 1 ? height - 1 : 1;
 }
 
@@ -83,16 +83,16 @@ static enum kt_table_result sort(struct kt_table *t, size_t column, bool reverse
     return KT_TABLE_SORTED;
 }
 
-static enum kt_table_result perform(struct kt_table *t, int action) {
+static enum kt_table_result table_perform(struct kt_table *t, int action) {
     long at = t->selected == KT_NONE ? -1 : (long)t->selected;
     size_t next = t->sort_column == KT_NONE ? 0 : t->sort_column + 1;
     switch (action) {
-    case KT_TABLE_UP: return select_row(t, at - 1);
-    case KT_TABLE_DOWN: return select_row(t, at + 1);
-    case KT_TABLE_PAGE_UP: return select_row(t, at - page(t));
-    case KT_TABLE_PAGE_DOWN: return select_row(t, at + page(t));
-    case KT_TABLE_TOP: return select_row(t, 0);
-    case KT_TABLE_BOTTOM: return select_row(t, (long)t->count - 1);
+    case KT_TABLE_UP: return table_select_row(t, at - 1);
+    case KT_TABLE_DOWN: return table_select_row(t, at + 1);
+    case KT_TABLE_PAGE_UP: return table_select_row(t, at - table_page(t));
+    case KT_TABLE_PAGE_DOWN: return table_select_row(t, at + table_page(t));
+    case KT_TABLE_TOP: return table_select_row(t, 0);
+    case KT_TABLE_BOTTOM: return table_select_row(t, (long)t->count - 1);
     case KT_TABLE_CHOOSE: return t->selected != KT_NONE ? KT_TABLE_CHOSEN : KT_TABLE_HANDLED;
     case KT_TABLE_SORT: return sort(t, next < columns_of(t) ? next : 0, false);
     case KT_TABLE_REVERSE: return sort(t, t->sort_column == KT_NONE ? 0 : t->sort_column, t->sort_column != KT_NONE);
@@ -111,9 +111,9 @@ static enum kt_table_result heading_click(struct kt_table *t, int x) {
     return KT_TABLE_HANDLED;
 }
 
-static enum kt_table_result mouse(struct kt_table *t, const struct kt_msg *msg) {
-    struct kt_rect body = body_of(t, t->area);
-    struct kt_ui_rows rows = rows_of(t);
+static enum kt_table_result table_mouse(struct kt_table *t, const struct kt_msg *msg) {
+    struct kt_rect body = table_body_of(t, t->area);
+    struct kt_ui_rows rows = table_rows_of(t);
     size_t row;
     int x, y, wheel = kt_ui_wheel(msg);
     if (wheel && kt_ui_inside(t->area, msg->u.event.x, msg->u.event.y)) {
@@ -134,9 +134,9 @@ enum kt_table_result kt_table_update(struct kt_table *t, const struct kt_msg *ms
     bool consumed;
     int action;
     (void)cmds;
-    if (msg->type == KT_MSG_MOUSE) return mouse(t, msg);
+    if (msg->type == KT_MSG_MOUSE) return table_mouse(t, msg);
     action = kt_ui_action(t->keys, KT_TABLE_ACTIONS, &t->chord, kt_table_scope(t), msg, &consumed);
-    if (action >= 0) return perform(t, action);
+    if (action >= 0) return table_perform(t, action);
     return consumed ? KT_TABLE_HANDLED : KT_TABLE_IGNORED;
 }
 
@@ -181,17 +181,17 @@ void kt_table_set_count(struct kt_table *t, size_t count) {
     if (!count) t->selected = KT_NONE;
     else if (t->selected == KT_NONE) t->selected = 0;
     else if (t->selected >= count) t->selected = count - 1;
-    reveal(t);
+    table_reveal(t);
 }
 
 void kt_table_place(struct kt_table *t, struct kt_rect area) {
     t->area = area;
-    reveal(t);
+    table_reveal(t);
 }
 
 /* ---- view --------------------------------------------------------------- */
 
-static void draw_heading(const struct kt_table *t, struct kt_canvas *canvas, struct kt_rect part, size_t column) {
+static void table_draw_heading(const struct kt_table *t, struct kt_canvas *canvas, struct kt_rect part, size_t column) {
     const struct kt_table_column *c = &t->columns[column];
     const char *mark = t->sort_descending ? "\xe2\x96\xbc" : "\xe2\x96\xb2";
     int used;
@@ -204,7 +204,7 @@ static void draw_heading(const struct kt_table *t, struct kt_canvas *canvas, str
     (void)kt_text_aligned(canvas, (struct kt_rect){part.x + used + 1, part.y, 1, 1}, mark, KT_ALIGN_LEFT, t->style.sort);
 }
 
-static void draw_row(const struct kt_table *t, struct kt_canvas *canvas, const struct kt_rect *parts, struct kt_rect line,
+static void table_draw_row(const struct kt_table *t, struct kt_canvas *canvas, const struct kt_rect *parts, struct kt_rect line,
                      size_t row) {
     bool selected = row == t->selected;
     struct kt_style base = selected && t->focused ? t->style.cell_selected : t->style.cell;
@@ -226,7 +226,7 @@ static void draw_row(const struct kt_table *t, struct kt_canvas *canvas, const s
     }
 }
 
-static void draw_status(const struct kt_table *t, struct kt_canvas *canvas, struct kt_rect line, int height) {
+static void table_draw_status(const struct kt_table *t, struct kt_canvas *canvas, struct kt_rect line, int height) {
     char text[96];
     size_t last = t->top + (size_t)height < t->count ? t->top + (size_t)height : t->count;
     if (!t->count) return;
@@ -235,22 +235,22 @@ static void draw_status(const struct kt_table *t, struct kt_canvas *canvas, stru
 }
 
 void kt_table_view(const struct kt_table *t, struct kt_canvas *canvas, struct kt_rect area) {
-    struct kt_rect parts[KT_TABLE_COLUMNS], body = body_of(t, area);
+    struct kt_rect parts[KT_TABLE_COLUMNS], body = table_body_of(t, area);
     size_t column, row;
     if (area.width < 1 || area.height < 1 || !t->cell) return;
     kt_table_columns(t, area, parts);
-    for (column = 0; t->header && column < columns_of(t); column++) draw_heading(t, canvas, parts[column], column);
+    for (column = 0; t->header && column < columns_of(t); column++) table_draw_heading(t, canvas, parts[column], column);
     if (t->status_line && area.height > 1)
-        draw_status(t, canvas, (struct kt_rect){area.x, area.y + area.height - 1, area.width, 1}, body.height);
+        table_draw_status(t, canvas, (struct kt_rect){area.x, area.y + area.height - 1, area.width, 1}, body.height);
     if (!t->count) {
         (void)kt_text_aligned(canvas, (struct kt_rect){body.x + 2, body.y, body.width - 2, 1}, t->empty, KT_ALIGN_LEFT,
                               t->style.empty);
         return;
     }
     for (row = t->top; row < t->count && (int)(row - t->top) < body.height; row++)
-        draw_row(t, canvas, parts, (struct kt_rect){body.x, body.y + (int)(row - t->top), body.width, 1}, row);
+        table_draw_row(t, canvas, parts, (struct kt_rect){body.x, body.y + (int)(row - t->top), body.width, 1}, row);
     if (body.width < area.width) {
-        struct kt_ui_rows rows = rows_of(t);
+        struct kt_ui_rows rows = table_rows_of(t);
         kt_ui_scrollbar(canvas, (struct kt_rect){body.x + body.width, body.y, 1, body.height}, t->count, t->top,
                         kt_ui_rows_shown(&rows, t->top, body.height), t->style.scrollbar, t->style.thumb);
     }

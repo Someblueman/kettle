@@ -1,6 +1,10 @@
 #ifndef KT_TREE_H
 #define KT_TREE_H
 #include "kettle.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 #define KT_TREE_MAX_NODES 2048
 /* Preorder nodes; depth may increase by at most one. Caller owns array/labels.
  * value is opaque application identity. Expansion belongs to these nodes. */
@@ -16,4 +20,8 @@ void kt_tree_draw(struct kt_tree *tree, struct kt_canvas *surface, size_t *scrol
  * scroll in their state and must not change it while drawing. */
 size_t kt_tree_scroll(const struct kt_tree *tree, size_t scroll, int height);
 bool kt_tree_click(struct kt_tree *tree, size_t scroll, int row);
+
+#ifdef __cplusplus
+}
+#endif
 #endif

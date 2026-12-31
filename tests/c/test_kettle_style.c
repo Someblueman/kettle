@@ -400,7 +400,13 @@ static void sequences(void) {
     CHECK(!strcmp(sgr(&plain, KT_STYLE(KT_INDEX(16), KT_INDEX(255), 0)), "\033[38;5;16;48;5;255m"));
     CHECK(!strcmp(sgr(&plain, KT_STYLE(KT_RGB(217, 220, 227), KT_RGB(22, 24, 29), 0)), "\033[38;2;217;220;227;48;2;22;24;29m"));
     /* Each attribute on, in a fixed order. */
-    CHECK(!strcmp(sgr(&plain, KT_STYLE(KT_DEFAULT, KT_DEFAULT, KT_BOLD | KT_DIM | KT_ITALIC | KT_UNDERLINE | KT_REVERSE)), "\033[1;2;3;4;7m"));
+    CHECK(!strcmp(sgr(&plain, KT_STYLE(KT_DEFAULT, KT_DEFAULT, KT_BOLD | KT_DIM | KT_ITALIC | KT_UNDERLINE | KT_REVERSE | KT_STRIKETHROUGH)), "\033[1;2;3;4;7;9m"));
+    a = KT_STYLE(KT_DEFAULT, KT_DEFAULT, KT_STRIKETHROUGH);
+    CHECK(!strcmp(sgr(&a, plain), "\033[0m"));
+    CHECK(!strcmp(sgr(&a, KT_STYLE(KT_DEFAULT, KT_DEFAULT, KT_ITALIC | KT_STRIKETHROUGH)), "\033[3m"));
+    a = KT_STYLE(KT_INDEX(252), KT_INDEX(234), KT_STRIKETHROUGH);
+    CHECK(!strcmp(sgr(&a, KT_STYLE(KT_INDEX(252), KT_INDEX(234), KT_BOLD)), "\033[29;1m"));
+    CHECK(!strcmp(sgr(&a, KT_STYLE(KT_INDEX(252), KT_INDEX(234), 0)), "\033[29m"));
     /* Only what differs: a colour, an attribute, one of two colours. */
     a = KT_STYLE(KT_INDEX(252), KT_INDEX(234), 0);
     CHECK(!strcmp(sgr(&a, KT_STYLE(KT_INDEX(245), KT_INDEX(234), 0)), "\033[38;5;245m"));
@@ -424,8 +430,8 @@ static void sequences(void) {
     a = KT_STYLE(KT_INDEX(1), KT_INDEX(4), KT_BOLD | KT_ITALIC | KT_UNDERLINE | KT_REVERSE);
     CHECK(!strcmp(sgr(&a, KT_STYLE(KT_INDEX(2), KT_DEFAULT, 0)), "\033[0;32m"));
     /* The longest sequence there is fits its buffer. */
-    a = KT_STYLE(KT_RGB(255, 255, 255), KT_RGB(255, 255, 255), KT_BOLD | KT_DIM | KT_ITALIC | KT_UNDERLINE | KT_REVERSE);
-    CHECK(!strcmp(sgr(NULL, a), "\033[0;1;2;3;4;7;38;2;255;255;255;48;2;255;255;255m"));
+    a = KT_STYLE(KT_RGB(255, 255, 255), KT_RGB(255, 255, 255), KT_BOLD | KT_DIM | KT_ITALIC | KT_UNDERLINE | KT_REVERSE | KT_STRIKETHROUGH);
+    CHECK(!strcmp(sgr(NULL, a), "\033[0;1;2;3;4;7;9;38;2;255;255;255;48;2;255;255;255m"));
     b = KT_STYLE(KT_RGB(254, 254, 254), KT_RGB(253, 253, 253), KT_DIM);
     CHECK(strlen(sgr(&a, b)) < KT_SGR_MAX);
     CHECK(strlen(sgr(&b, a)) < KT_SGR_MAX);

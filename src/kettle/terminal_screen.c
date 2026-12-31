@@ -94,7 +94,7 @@ void kt_term_index(struct kt_terminal_model *t, bool reverse) {
 }
 
 /* The cell before the cursor that a joining scalar attaches to, if any. */
-static struct kt_cell *join_base(struct kt_screen *s, int *x) {
+static struct kt_cell *term_join_base(struct kt_screen *s, int *x) {
     struct kt_cell *row, *cell;
     *x = s->wrap_pending ? s->x : s->x - 1;
     if (*x < 0) return NULL;
@@ -108,7 +108,7 @@ static struct kt_cell *join_base(struct kt_screen *s, int *x) {
 static bool join_glyph(struct kt_terminal_model *t, struct kt_screen *s, uint32_t cp) {
     struct kt_canvas *c = &s->canvas;
     int x;
-    struct kt_cell *base = join_base(s, &x);
+    struct kt_cell *base = term_join_base(s, &x);
     enum kt_join join = kt_cell_join(base, cp);
     if (join == KT_JOIN_NONE) return false;
     if (join == KT_JOIN_DROP) return true;

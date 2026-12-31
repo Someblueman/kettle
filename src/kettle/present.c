@@ -4,7 +4,7 @@
 bool kt_present_init(struct kt_presenter *p, struct kt_cell *previous, size_t capacity) {
     if (!p || !previous || !capacity) return false;
     p->previous = previous; p->capacity = capacity;
-    p->width = p->height = 0; p->valid = false; p->overwrite = false;
+    p->width = p->height = 0; p->valid = false; p->overwrite = false; p->inline_mode = false;
     p->paint.theme = NULL; p->paint.profile = KT_PROFILE_AUTO;
     return true;
 }
@@ -57,7 +57,13 @@ static int present_run(struct present_frame *f, int y, int x) {
     if (x > 0 && (!cell->width || (!f->full && !old->width))) start--;
     x = present_run_end(f->presenter, c, y, x, f->full);
     if (x < c->width && c->cells[(size_t)y * (size_t)c->stride + (size_t)x - 1].width == 2) x++;
-    if (!kt_sink_cup(f->sink, y + 1, start + 1)) return -1;
+    if (f->presenter->inline_mode) {
+        if (!kt_sink_bytes(f->sink, "\0338", 2)) return -1;
+        if (y > 0 && (!kt_sink_bytes(f->sink, "\033[", 2) || !kt_sink_uint(f->sink, (unsigned)y) ||
+                      !kt_sink_bytes(f->sink, "B", 1))) return -1;
+        if (start > 0 && (!kt_sink_bytes(f->sink, "\033[", 2) || !kt_sink_uint(f->sink, (unsigned)start) ||
+                          !kt_sink_bytes(f->sink, "C", 1))) return -1;
+    } else if (!kt_sink_cup(f->sink, y + 1, start + 1)) return -1;
     run.cells = c->cells + (size_t)y * (size_t)c->stride + (size_t)start;
     run.width = x - start; run.stride = run.width;
     run.height = 1; run.unicode = c->unicode;

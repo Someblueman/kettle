@@ -4,6 +4,10 @@
  * lines and node cards. Portable and allocation-free, like the core. */
 #include "kettle.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Recolours the text in `area` from one token's colour at the left edge to
  * another's at the right, for a bar or a heading. Where the colours are the
  * terminal's own, each half takes the nearer one. */
@@ -33,4 +37,8 @@ struct kt_card {
 };
 void kt_card_view(const struct kt_card *card, struct kt_canvas *canvas, struct kt_rect area);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif

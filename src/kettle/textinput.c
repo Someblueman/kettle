@@ -192,7 +192,7 @@ static enum kt_textinput_result step_suggestion(struct kt_textinput *t, bool for
     return KT_TEXTINPUT_HANDLED;
 }
 
-static enum kt_textinput_result submit(struct kt_textinput *t) {
+static enum kt_textinput_result ti_submit(struct kt_textinput *t) {
     return kt_textinput_validate(t) ? KT_TEXTINPUT_SUBMITTED : KT_TEXTINPUT_INVALID;
 }
 
@@ -207,7 +207,7 @@ static enum kt_textinput_result move_right(struct kt_textinput *t) {
     return moved(t, kt_ui_after(kt_textinput_value(t), t->length, t->cursor));
 }
 
-static enum kt_textinput_result perform(struct kt_textinput *t, int action) {
+static enum kt_textinput_result ti_perform(struct kt_textinput *t, int action) {
     const char *text = kt_textinput_value(t);
     switch (action) {
     case KT_TEXTINPUT_LEFT: return moved(t, kt_ui_before(text, t->cursor));
@@ -224,13 +224,13 @@ static enum kt_textinput_result perform(struct kt_textinput *t, int action) {
     case KT_TEXTINPUT_ACCEPT: return accept(t);
     case KT_TEXTINPUT_NEXT_SUGGESTION: return step_suggestion(t, true);
     case KT_TEXTINPUT_PREVIOUS_SUGGESTION: return step_suggestion(t, false);
-    case KT_TEXTINPUT_SUBMIT: return submit(t);
+    case KT_TEXTINPUT_SUBMIT: return ti_submit(t);
     default: return KT_TEXTINPUT_HANDLED;
     }
 }
 
 /* A click puts the cursor on the character under it. */
-static enum kt_textinput_result click(struct kt_textinput *t, int x) {
+static enum kt_textinput_result ti_click(struct kt_textinput *t, int x) {
     const char *text = kt_textinput_value(t);
     size_t at = t->offset;
     int column = prompt_width(t);
@@ -251,9 +251,9 @@ enum kt_textinput_result kt_textinput_update(struct kt_textinput *t, const struc
     if (!t->focused) return KT_TEXTINPUT_IGNORED;
     if (msg->type == KT_MSG_PASTE)
         return kt_textinput_insert(t, msg->u.paste.bytes, msg->u.paste.length) ? KT_TEXTINPUT_CHANGED : KT_TEXTINPUT_HANDLED;
-    if (kt_ui_click(msg, t->area, &x, &y)) return click(t, x);
+    if (kt_ui_click(msg, t->area, &x, &y)) return ti_click(t, x);
     action = kt_ui_action(t->keys, KT_TEXTINPUT_ACTIONS, &t->chord, kt_textinput_scope(t), msg, &consumed);
-    if (action >= 0) return perform(t, action);
+    if (action >= 0) return ti_perform(t, action);
     if (consumed) return KT_TEXTINPUT_HANDLED;
     if (msg->type == KT_MSG_KEY && kt_event_text(&msg->u.event))
         return insert_scalar(t, msg->u.event.key) ? changed(t) : KT_TEXTINPUT_HANDLED;

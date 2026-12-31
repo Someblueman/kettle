@@ -395,6 +395,24 @@ void kt_cmd_post(struct kt_cmds *cmds, const struct kt_msg *msg) {
     if (cmd) cmd->u.msg = *msg;
 }
 
+#define KT_CLIPBOARD_MAX 65536U
+
+void kt_cmd_clipboard(struct kt_cmds *cmds, const char *text, size_t length) {
+    struct kt_cmd *cmd;
+    char *copy;
+    if (!cmds || !cmds->program) return;
+    if (!text) length = 0;
+    if (length > KT_CLIPBOARD_MAX) length = KT_CLIPBOARD_MAX;
+    copy = kt_program_allocate(cmds->program, NULL, length ? length : 1);
+    if (!copy) return;
+    if (length) memcpy(copy, text, length);
+    else copy[0] = '\0';
+    cmd = command(cmds, KT_CMD_CLIPBOARD);
+    if (!cmd) { (void)kt_program_allocate(cmds->program, copy, 0); return; }
+    cmd->u.clipboard.bytes = copy;
+    cmd->u.clipboard.length = length;
+}
+
 /* ---- performing commands ------------------------------------------------ */
 
 static void timer_start(struct kt_program *p, const struct kt_cmd *cmd) {
@@ -501,6 +519,14 @@ static void perform_one(struct kt_program *p, struct kt_cmd *cmd, size_t *posts)
     case KT_CMD_REPAINT: kt_present_invalidate(&p->presenter); break;
     /* The presenter repaints when it is handed another theme. */
     case KT_CMD_THEME: p->paint.theme = cmd->u.theme; p->dirty = true; break;
+    case KT_CMD_CLIPBOARD:
+        if (p->clipboard) (void)kt_program_allocate(p, p->clipboard, 0);
+        p->clipboard = cmd->u.clipboard.bytes;
+        p->clipboard_length = cmd->u.clipboard.length;
+        cmd->u.clipboard.bytes = NULL;
+        cmd->u.clipboard.length = 0;
+        p->dirty = true;
+        break;
     }
 }
 
@@ -510,6 +536,8 @@ static void commands_release(struct kt_program *p) {
         struct kt_cmd *cmd = &p->cmds.items[i];
         if (cmd->type == KT_CMD_SPAWN || cmd->type == KT_CMD_EXEC)
             (void)kt_program_allocate(p, cmd->u.spawn.block, 0);
+        else if (cmd->type == KT_CMD_CLIPBOARD && cmd->u.clipboard.bytes)
+            (void)kt_program_allocate(p, cmd->u.clipboard.bytes, 0);
     }
     p->cmds.count = p->cmds.timers = p->cmds.watches = 0;
 }
@@ -641,7 +669,7 @@ static int until(const struct kt_program *p, uint64_t at, int limit) {
     return limit >= 0 && (uint64_t)limit < wait ? limit : (int)wait;
 }
 
-static bool pending(const struct kt_program *p) {
+static bool program_pending(const struct kt_program *p) {
     return p->queue_head != p->queue_count || p->input_at < p->input_length;
 }
 
@@ -686,6 +714,8 @@ static void state_release(struct kt_program *p) {
     commands_release(p);
     p->out_bytes = kt_program_allocate(p, p->out_bytes, 0);
     p->out_capacity = 0;
+    p->clipboard = kt_program_allocate(p, p->clipboard, 0);
+    p->clipboard_length = 0;
     p->queue = kt_program_allocate(p, p->queue, 0);
     p->cmds.items = kt_program_allocate(p, p->cmds.items, 0);
     p->timers = kt_program_allocate(p, p->timers, 0);
@@ -748,7 +778,7 @@ bool kt_program_next(struct kt_program *p, struct kt_msg *msg, int timeout_ms) {
         if (input_decode(p)) continue;
         left = until(p, end, -1);
         if (!alive(p) || (waited && !left)) break;
-        if (!collect(p, until(p, deadline(p), left)) && !pending(p)) break;
+        if (!collect(p, until(p, deadline(p), left)) && !program_pending(p)) break;
         waited = true;
     }
     return false;
@@ -800,7 +830,7 @@ bool kt_program_render(struct kt_program *p) {
 /* A frame is drawn only when the messages of the last wake-up are used up, so
  * a burst of input costs one frame and a busy source cannot starve drawing. */
 static void frame_when_due(struct kt_program *p) {
-    if (p->running && p->dirty && !p->released && !pending(p) && now(p) >= p->frame_at) (void)kt_frame_render(p);
+    if (p->running && p->dirty && !p->released && !program_pending(p) && now(p) >= p->frame_at) (void)kt_frame_render(p);
 }
 
 bool kt_program_turn(struct kt_program *p, int limit_ms) {
@@ -813,7 +843,7 @@ bool kt_program_turn(struct kt_program *p, int limit_ms) {
 
 int kt_program_sleep(struct kt_program *p) {
     int wait = until(p, deadline(p), -1);
-    if (pending(p)) return 0;
+    if (program_pending(p)) return 0;
     return p->dirty ? until(p, p->frame_at, wait) : wait;
 }
 

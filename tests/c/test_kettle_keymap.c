@@ -515,6 +515,25 @@ static void binding_lines(void) {
     CHECK(!kt_keymap_find(&map, "terminal.close "));
 }
 
+static void const_bindings(void) {
+    static const struct kt_binding table[2] = {
+        {"app.quit", "Quit", 1, 1, {{{{'q', 0}}, 1}, {{{0, 0}}, 0}}, 1, 0, NULL, 0},
+        {"app.save", "Save", 2, 1, {{{{'s', CTRL}}, 1}, {{{0, 0}}, 0}}, 1, 0, NULL, 0},
+    };
+    struct kt_keymap_state st;
+    struct kt_event e;
+    const struct kt_binding *found = NULL;
+    char error[128] = "untouched";
+    kt_keymap_reset(&st);
+    CHECK(kt_bindings_check(table, 2, error, sizeof(error)));
+    CHECK(!error[0]);
+    CHECK(kt_bindings_find(table, 2, "app.save") == &table[1]);
+    CHECK(!kt_bindings_find(table, 2, "app.missing"));
+    e = key_event("ctrl+s");
+    CHECK(kt_bindings_feed(table, 2, &st, 1, &e, &found) == KT_KEY_ACTION);
+    CHECK(found == &table[1]);
+}
+
 int main(void) {
     parse_and_format();
     parse_refusals();
@@ -530,7 +549,8 @@ int main(void) {
     configure_refusals();
     check_conflicts();
     binding_lines();
+    const_bindings();
     puts("keymap: chord spelling and round trips, case, scopes, pending and abandoned chords, decoded bytes, "
-         "configuration lines and refusals, conflicts and written tables passed");
+         "configuration lines and refusals, conflicts, written tables and const bindings passed");
     return 0;
 }

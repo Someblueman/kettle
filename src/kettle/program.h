@@ -20,6 +20,10 @@
 #include "input.h"
 #include <sys/types.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct kt_program;
 struct kt_cmds;
 struct kt_frame;
@@ -171,6 +175,10 @@ void kt_cmd_repaint(struct kt_cmds *cmds);
  * kt_theme_terminal. */
 void kt_cmd_theme(struct kt_cmds *cmds, const struct kt_theme *theme);
 
+/* Writes text (up to 65536 bytes, copied) to the terminal clipboard using
+ * OSC 52 on the next frame write. */
+void kt_cmd_clipboard(struct kt_cmds *cmds, const char *text, size_t length);
+
 /* ---- view -------------------------------------------------------------- */
 
 enum kt_mouse_mode { KT_MOUSE_OFF, KT_MOUSE_BUTTONS, KT_MOUSE_DRAG, KT_MOUSE_ALL };
@@ -222,6 +230,8 @@ struct kt_options {
     bool alt_screen;                /* use the alternate screen                   */
     bool bracketed_paste;           /* deliver pastes as KT_MSG_PASTE             */
     bool focus_events;              /* deliver KT_MSG_FOCUS / KT_MSG_BLUR         */
+    bool kitty_keyboard;            /* request Kitty CSI u keyboard protocol      */
+    int inline_rows;                /* >0 without alt_screen: inline region rows  */
     enum kt_mouse_mode mouse;       /* default mouse reporting                    */
     bool no_synchronized_output;    /* do not bracket frames with DEC mode 2026   */
     bool ascii;                     /* canvas draws ASCII fallbacks               */
@@ -347,4 +357,8 @@ int kt_child_signal(size_t index);
  * the call, so that its ID cannot have been reused. */
 void kt_session_kill(pid_t session);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif

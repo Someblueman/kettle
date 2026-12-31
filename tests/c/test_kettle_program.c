@@ -91,6 +91,7 @@ static void key_other(struct recorder *r, char key, struct kt_cmds *cmds) {
     if (key == 'D') kt_cmd_theme(cmds, &kt_theme_dark);
     if (key == 'G') kt_cmd_theme(cmds, &kt_theme_light);
     if (key == 'N') kt_cmd_theme(cmds, NULL);
+    if (key == 'Y') kt_cmd_clipboard(cmds, "hello", 5);
 }
 
 /* A helper that does not return before it has its answer: it runs the loop
@@ -985,6 +986,51 @@ static void test_allocator(void) {
     CHECK(live_blocks == 0);
 }
 
+static void test_kitty_keyboard(void) {
+    struct recorder r;
+    struct kt_options options = {0};
+    struct kt_test *t;
+    options.kitty_keyboard = true;
+    options.alt_screen = true;
+    t = start(&r, &options);
+    CHECK(has(kt_test_output(t, NULL), "\033[>1u"));
+    CHECK(has(kt_test_restore(t), "\033[<u"));
+    kt_test_free(t);
+}
+
+static void test_clipboard(void) {
+    struct recorder r;
+    struct kt_options options = {0};
+    struct kt_test *t;
+    options.allocator.resize = counting_resize;
+    live_blocks = 0;
+    t = start(&r, &options);
+    kt_test_type(t, "Y");
+    CHECK(has(kt_test_output(t, NULL), "\033]52;c;aGVsbG8=\033\\"));
+    /* Pending clipboard that never renders is still freed on exit. */
+    kt_test_feed(t, "Yq", 2);
+    kt_test_step(t);
+    kt_test_free(t);
+    CHECK(live_blocks == 0);
+}
+
+static void test_inline_mode(void) {
+    struct recorder r;
+    struct kt_options options = {0};
+    struct kt_test *t;
+    const char *out;
+    options.inline_rows = 2;
+    t = start(&r, &options);
+    out = kt_test_output(t, NULL);
+    CHECK(has(r.log, "R:20x2 "));
+    CHECK(!has(out, "\033[2J"));
+    CHECK(!has(out, "\033[?1049h"));
+    CHECK(has(out, "\r\n\033[1A\r\0337"));
+    CHECK(has(out, "\0338"));
+    CHECK(!strcmp(kt_test_restore(t), "\033[0m\033[?25h\0338\033[1B\r\n"));
+    kt_test_free(t);
+}
+
 static void headless(void) {
     test_first_frame();
     test_burst_is_one_frame();
@@ -1006,6 +1052,9 @@ static void headless(void) {
     test_mouse_and_focus();
     test_cursor_and_title();
     test_restore_sequence();
+    test_kitty_keyboard();
+    test_clipboard();
+    test_inline_mode();
     test_timers();
     test_cancel_drops_queued_message();
     test_posts_and_order();

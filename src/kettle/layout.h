@@ -6,6 +6,10 @@
  * pane tree in workspace.h is the stateful, resizable counterpart. */
 #include "kettle.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Shrinks a rectangle by the given amount on each side. A rectangle too
  * small for its insets collapses to zero width or height where the insets
  * meet, never to a negative one. */
@@ -55,4 +59,8 @@ void kt_rect_columns(struct kt_rect r, int gap, const struct kt_constraint *cons
 void kt_rect_rows(struct kt_rect r, int gap, const struct kt_constraint *constraints, size_t count,
                   struct kt_rect *parts);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif

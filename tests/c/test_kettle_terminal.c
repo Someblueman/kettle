@@ -200,7 +200,11 @@ int main(void) {
             assert(t.history_count <= 4 && t.reply_length <= sizeof(t.reply));
         }
     }
+    kt_term_reset(&t);
+    feed("\033[9mX\033[29mY");
+    assert(at(0,0) == 'X' && (primary[0].attributes & KT_STRIKETHROUGH));
+    assert(at(1,0) == 'Y' && !(primary[1].attributes & KT_STRIKETHROUGH));
     ring_scroll_and_fastpath();
-    puts("terminal: emoji clusters, ASCII fallback, wrapping, RGB, erase, alternate screen, history, margins, edits, hostile sequences, every stream split and bounds passed");
+    puts("terminal: emoji clusters, ASCII fallback, wrapping, RGB, strikethrough, erase, alternate screen, history, margins, edits, hostile sequences, every stream split and bounds passed");
     return 0;
 }

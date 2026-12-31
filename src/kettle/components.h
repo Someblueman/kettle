@@ -41,6 +41,10 @@
 #include "keymap.h"
 #include "layout.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Every scope bit: a binding table read as a whole. */
 #define KT_SCOPE_ALL UINT32_MAX
 /* The position of no item. */
@@ -828,4 +832,8 @@ struct kt_modal kt_palette_modal(struct kt_palette *palette, uint32_t id, int wi
  * KT_HELP_CLOSED as the result. Width 0 fits two columns. */
 struct kt_modal kt_help_modal(struct kt_help *help, uint32_t id, int width);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif

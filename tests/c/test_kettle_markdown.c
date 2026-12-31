@@ -50,6 +50,9 @@ static void inline_text(void) {
     CHECK(draw("a * b ** c snake_case_name", 0) == 2 && row_is(0, "a * b ** c") && row_is(1, "snake_case_name"));
     CHECK(draw("an *open one, `too", 0) == 1 && row_is(0, "an *open one, `too"));
     CHECK(draw("\\*not\\* \\`it\\`", 0) == 1 && row_is(0, "*not* `it`"));
+    CHECK(draw("a ~~gone~~ b \\~ok", 0) == 1 && row_is(0, "a gone b ~ok"));
+    CHECK(!cell(0, 0)->attributes && cell(2, 0)->attributes == KT_STRIKETHROUGH && cell(5, 0)->attributes == KT_STRIKETHROUGH && !cell(7, 0)->attributes);
+    CHECK(draw("an ~~open tilde", 0) == 1 && row_is(0, "an ~~open tilde"));
     CHECK(draw("[text](https://x.y)", 0) == 1 && row_is(0, "[text](https://x.y)"));
 }
 

@@ -64,13 +64,13 @@ int kt_confirm_height(const struct kt_confirm *c, int width) {
 /* Inside the border; a dialog given fewer rows than it needs gives up its
  * blank rows first, so the question keeps the room. */
 static bool cramped(const struct kt_confirm *c, struct kt_rect area) { return area.height < kt_confirm_height(c, area.width); }
-static struct kt_rect inside_of(const struct kt_confirm *c, struct kt_rect area) {
+static struct kt_rect confirm_inside_of(const struct kt_confirm *c, struct kt_rect area) {
     return cramped(c, area) ? kt_rect_inset(area, 1, 3, 1, 3) : kt_rect_inset(area, 2, 3, 2, 3);
 }
 
 /* The body's room: the inside above the buttons and the gap over them. */
 static struct kt_rect body_rect(const struct kt_confirm *c, struct kt_rect area) {
-    return kt_rect_inset(inside_of(c, area), 0, 0, cramped(c, area) ? 1 : 2, 0);
+    return kt_rect_inset(confirm_inside_of(c, area), 0, 0, cramped(c, area) ? 1 : 2, 0);
 }
 
 /* The furthest the body scrolls: its rows beyond the room it has. */
@@ -114,12 +114,12 @@ static enum kt_confirm_result press(struct kt_confirm *c, size_t button) {
     return button == c->cancel ? KT_CONFIRM_CANCELLED : KT_CONFIRM_CHOSEN;
 }
 
-static enum kt_confirm_result click(struct kt_confirm *c, const struct kt_msg *msg) {
+static enum kt_confirm_result confirm_click(struct kt_confirm *c, const struct kt_msg *msg) {
     struct kt_rect rects[KT_CONFIRM_BUTTONS];
     size_t i;
     int x, y;
     if (!kt_ui_click(msg, c->area, &x, &y)) return msg->type == KT_MSG_MOUSE ? KT_CONFIRM_HANDLED : KT_CONFIRM_IGNORED;
-    button_rects(c, inside_of(c, c->area), rects);
+    button_rects(c, confirm_inside_of(c, c->area), rects);
     for (i = 0; i < c->button_count; i++)
         if (kt_ui_inside(rects[i], msg->u.event.x, msg->u.event.y)) return press(c, i);
     return KT_CONFIRM_HANDLED;
@@ -138,7 +138,7 @@ static long page_rows(const struct kt_confirm *c) {
     return rows > 1 ? rows : 1;
 }
 
-static enum kt_confirm_result perform(struct kt_confirm *c, int action) {
+static enum kt_confirm_result confirm_perform(struct kt_confirm *c, int action) {
     size_t n = c->button_count ? c->button_count : 1;
     switch (action) {
     case KT_CONFIRM_SCROLL_UP: return scroll_by(c, -1);
@@ -159,15 +159,15 @@ enum kt_confirm_result kt_confirm_update(struct kt_confirm *c, const struct kt_m
     int action;
     (void)cmds;
     if (kt_ui_wheel(msg)) return scroll_by(c, kt_ui_wheel(msg));
-    if (msg->type == KT_MSG_MOUSE) return click(c, msg);
+    if (msg->type == KT_MSG_MOUSE) return confirm_click(c, msg);
     action = kt_ui_action(c->keys, KT_CONFIRM_ACTIONS, &c->chord, kt_confirm_scope(c), msg, &consumed);
-    if (action >= 0) return perform(c, action);
+    if (action >= 0) return confirm_perform(c, action);
     return consumed ? KT_CONFIRM_HANDLED : KT_CONFIRM_IGNORED;
 }
 
 /* ---- view --------------------------------------------------------------- */
 
-static void lower(char *out, size_t capacity, const char *text) {
+static void confirm_lower(char *out, size_t capacity, const char *text) {
     size_t i;
     for (i = 0; text && text[i] && i + 1 < capacity; i++)
         out[i] = text[i] >= 'A' && text[i] <= 'Z' ? (char)(text[i] + 32) : text[i];
@@ -201,14 +201,14 @@ void kt_confirm_view(const struct kt_confirm *c, struct kt_canvas *canvas, struc
     size_t i;
     /* The accepting key's hint names what it does, as its button does. */
     memcpy(keys, c->keys, sizeof(keys));
-    lower(accept, sizeof(accept), c->accept < c->button_count ? c->buttons[c->accept] : NULL);
+    confirm_lower(accept, sizeof(accept), c->accept < c->button_count ? c->buttons[c->accept] : NULL);
     if (accept[0]) keys[KT_CONFIRM_ACCEPT].label = accept;
     hints.bindings = keys;
     hints.count = KT_CONFIRM_ACTIONS;
     hints.scope = kt_confirm_scope(c);
     (void)kt_ui_dialog(canvas, area, c->title, c->destructive ? c->style.border_destructive : c->style.border,
                        c->style.title, &hints, 1, &c->style.hints);
-    inside = inside_of(c, area);
+    inside = confirm_inside_of(c, area);
     body_view(c, canvas, body_rect(c, area));
     button_rects(c, inside, rects);
     for (i = 0; i < c->button_count; i++) {

@@ -83,7 +83,8 @@ struct kt_child {
 
 enum kt_cmd_type {
     KT_CMD_QUIT, KT_CMD_TIMER, KT_CMD_WATCH, KT_CMD_SPAWN, KT_CMD_CANCEL,
-    KT_CMD_EXEC, KT_CMD_SUSPEND, KT_CMD_POST, KT_CMD_REPAINT, KT_CMD_THEME
+    KT_CMD_EXEC, KT_CMD_SUSPEND, KT_CMD_POST, KT_CMD_REPAINT, KT_CMD_THEME,
+    KT_CMD_CLIPBOARD
 };
 struct kt_cmd {
     enum kt_cmd_type type;
@@ -95,6 +96,7 @@ struct kt_cmd {
         struct { struct kt_spawn spec; void *block; } spawn;
         struct kt_msg msg;
         const struct kt_theme *theme;
+        struct { char *bytes; size_t length; } clipboard;
     } u;
 };
 struct kt_cmds {
@@ -107,7 +109,7 @@ struct kt_cmds {
 /* Terminal state the runtime has put into effect; all zero is the terminal
  * as it was found. */
 struct kt_modes {
-    bool screen, paste, focus, cursor_hidden, titled;
+    bool screen, paste, focus, cursor_hidden, titled, kitty_keyboard;
     enum kt_mouse_mode mouse;
     int cursor_x, cursor_y;
     char title[KT_TITLE_MAX];
@@ -164,6 +166,8 @@ struct kt_program {
     int terminal_columns, terminal_rows;
     char *out_bytes;
     size_t out_capacity;
+    char *clipboard;
+    size_t clipboard_length;
     uint64_t frame_at, frame_interval;
     struct kt_modes applied;
     bool reassert;

@@ -28,6 +28,10 @@
  * whole input with kt_test_feed before the step that opens it. */
 #include "program.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct kt_test;
 
 /* Starts the application on a columns x rows terminal: init runs, the first
@@ -112,4 +116,8 @@ void kt_test_exec_status(struct kt_test *test, int status);
 /* Times the program suspended itself (kt_cmd_suspend or SIGTSTP). */
 size_t kt_test_suspends(const struct kt_test *test);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif

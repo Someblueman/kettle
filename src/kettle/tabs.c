@@ -5,15 +5,15 @@
  * either side; the layout is worked out from the area whenever it is
  * needed, so the view and the mouse always agree. */
 
-#define ALL 1U
-#define JUMP(n) KT_UI_ROW(KT_TABS_JUMP + (n) - 1, "tabs." #n, "jump to tab", ALL, "Move", -1, 1, \
+#define TABS_ALL 1U
+#define JUMP(n) KT_UI_ROW(KT_TABS_JUMP + (n) - 1, "tabs." #n, "jump to tab", TABS_ALL, "Move", -1, 1, \
                           KT_UI_CHORD('0' + (n), 0), KT_UI_NO_CHORD)
 #define MARKER 2   /* an arrow and a space at a side that hides tabs */
 
 static const struct kt_binding tabs_keys[KT_TABS_ACTIONS] = {
-    KT_UI_ROW(KT_TABS_NEXT, "tabs.next", "next tab", ALL, "Move", 1, 2, KT_UI_CHORD(KT_KEY_TAB, 0),
+    KT_UI_ROW(KT_TABS_NEXT, "tabs.next", "next tab", TABS_ALL, "Move", 1, 2, KT_UI_CHORD(KT_KEY_TAB, 0),
               KT_UI_CHORD(']', 0)),
-    KT_UI_ROW(KT_TABS_PREVIOUS, "tabs.previous", "previous tab", ALL, "Move", -1, 2,
+    KT_UI_ROW(KT_TABS_PREVIOUS, "tabs.previous", "previous tab", TABS_ALL, "Move", -1, 2,
               KT_UI_CHORD(KT_KEY_TAB, KT_MOD_SHIFT), KT_UI_CHORD('[', 0)),
     JUMP(1), JUMP(2), JUMP(3), JUMP(4), JUMP(5), JUMP(6), JUMP(7), JUMP(8), JUMP(9),
 };
@@ -82,19 +82,19 @@ struct kt_rect kt_tabs_rect(const struct kt_tabs *t, struct kt_rect area, size_t
 /* ---- input -------------------------------------------------------------- */
 
 /* A number past the last tab is left to the application. */
-static enum kt_tabs_result go(struct kt_tabs *t, size_t index) {
+static enum kt_tabs_result tabs_go(struct kt_tabs *t, size_t index) {
     if (index >= t->count) return KT_TABS_IGNORED;
     if (index == t->active) return KT_TABS_HANDLED;
     t->active = index;
     return KT_TABS_CHANGED;
 }
 
-static enum kt_tabs_result click(struct kt_tabs *t, const struct kt_msg *msg) {
+static enum kt_tabs_result tabs_click(struct kt_tabs *t, const struct kt_msg *msg) {
     size_t i;
     int x, y;
     if (!kt_ui_click(msg, t->area, &x, &y)) return KT_TABS_IGNORED;
     for (i = 0; i < t->count; i++)
-        if (kt_ui_inside(kt_tabs_rect(t, t->area, i), msg->u.event.x, msg->u.event.y)) return go(t, i);
+        if (kt_ui_inside(kt_tabs_rect(t, t->area, i), msg->u.event.x, msg->u.event.y)) return tabs_go(t, i);
     return KT_TABS_HANDLED;
 }
 
@@ -102,16 +102,16 @@ enum kt_tabs_result kt_tabs_update(struct kt_tabs *t, const struct kt_msg *msg, 
     bool consumed;
     int action;
     (void)cmds;
-    if (msg->type == KT_MSG_MOUSE) return click(t, msg);
-    action = kt_ui_action(t->keys, KT_TABS_ACTIONS, &t->chord, ALL, msg, &consumed);
+    if (msg->type == KT_MSG_MOUSE) return tabs_click(t, msg);
+    action = kt_ui_action(t->keys, KT_TABS_ACTIONS, &t->chord, TABS_ALL, msg, &consumed);
     if (action < 0) return consumed ? KT_TABS_HANDLED : KT_TABS_IGNORED;
     if (!t->count) return KT_TABS_HANDLED;
-    if (action == KT_TABS_NEXT) return go(t, (t->active + 1) % t->count);
-    if (action == KT_TABS_PREVIOUS) return go(t, (t->active + t->count - 1) % t->count);
-    return go(t, (size_t)(action - KT_TABS_JUMP));
+    if (action == KT_TABS_NEXT) return tabs_go(t, (t->active + 1) % t->count);
+    if (action == KT_TABS_PREVIOUS) return tabs_go(t, (t->active + t->count - 1) % t->count);
+    return tabs_go(t, (size_t)(action - KT_TABS_JUMP));
 }
 
-uint32_t kt_tabs_scope(const struct kt_tabs *t) { (void)t; return ALL; }
+uint32_t kt_tabs_scope(const struct kt_tabs *t) { (void)t; return TABS_ALL; }
 
 struct kt_keymap kt_tabs_keymap(struct kt_tabs *t) {
     return (struct kt_keymap){t->keys, KT_TABS_ACTIONS};
@@ -133,7 +133,7 @@ void kt_tabs_place(struct kt_tabs *t, struct kt_rect area) { t->area = area; }
 
 /* ---- view --------------------------------------------------------------- */
 
-static void draw_tab(const struct kt_tabs *t, struct kt_canvas *canvas, struct kt_rect r, size_t i, int pad) {
+static void tabs_draw_tab(const struct kt_tabs *t, struct kt_canvas *canvas, struct kt_rect r, size_t i, int pad) {
     const struct kt_tab *tab = &t->tabs[i];
     bool active = i == t->active;
     struct kt_style badge = active ? t->style.badge_active : t->style.badge;
@@ -154,5 +154,5 @@ void kt_tabs_view(const struct kt_tabs *t, struct kt_canvas *canvas, struct kt_r
     if (s.before) (void)kt_text_aligned(canvas, area, "\xe2\x80\xb9", KT_ALIGN_LEFT, t->style.overflow);
     if (s.after) (void)kt_text_aligned(canvas, area, "\xe2\x80\xba", KT_ALIGN_RIGHT, t->style.overflow);
     for (i = s.first; i < s.last; i++)
-        draw_tab(t, canvas, kt_tabs_rect(t, area, i), i, i == t->active ? 1 : s.pad);
+        tabs_draw_tab(t, canvas, kt_tabs_rect(t, area, i), i, i == t->active ? 1 : s.pad);
 }

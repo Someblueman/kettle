@@ -5,6 +5,10 @@
 #include <sys/types.h>
 #include <termios.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define KT_PTY_QUEUE 65536
 /* Optional POSIX process adapter; caller owns it, calls close on every path.
  * Owns one child session/PTY and a bounded nonblocking input queue. It is not a
@@ -27,4 +31,8 @@ ssize_t kt_pty_read(struct kt_pty *pty, void *buffer, size_t capacity);
  * signal termination is 128+signal. */
 bool kt_pty_reap(struct kt_pty *pty);
 void kt_pty_close(struct kt_pty *pty);
+
+#ifdef __cplusplus
+}
+#endif
 #endif
