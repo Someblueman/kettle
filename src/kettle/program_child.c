@@ -29,12 +29,12 @@ static void child_report(struct kt_program *p, struct kt_child *child, int statu
     result->truncated = child->truncated; result->failed = child->failed || status < 0;
     result->output = child->output ? child->output : "";
     result->length = child->length;
+    p->completions--;   /* spend the slot reserved by kt_cmd_spawn */
     (void)kt_program_push(p, &msg, child->output);
     child->output = NULL;
 }
 
 void kt_child_start(struct kt_program *p, uint64_t id, uint64_t tag, const struct kt_spawn *spawn) {
-    struct kt_child *children = kt_program_grow(p, p->children, &p->child_capacity, p->child_count + 1, sizeof(*children));
     struct kt_child child;
     memset(&child, 0, sizeof(child));
     child.id = id; child.tag = tag; child.fd = -1;
@@ -43,14 +43,12 @@ void kt_child_start(struct kt_program *p, uint64_t id, uint64_t tag, const struc
     child.leave = spawn->on_exit == KT_SPAWN_LEAVE;
     child.kill_at = child.abandon_at = KT_NEVER;
     child.budget_at = spawn->budget_ms > 0 ? now(p) + (uint64_t)spawn->budget_ms : KT_NEVER;
-    if (!children || !p->backend->spawn(p->context, spawn, id, tag, &child.pid, &child.fd)) {
-        if (children) p->children = children;
+    if (!p->running || !p->backend->spawn(p->context, spawn, id, tag, &child.pid, &child.fd)) {
         child.failed = true;
         child_report(p, &child, 127);
         return;
     }
-    p->children = children;
-    children[p->child_count++] = child;
+    p->children[p->child_count++] = child;
 }
 
 static void child_close(struct kt_program *p, struct kt_child *child) {
@@ -62,8 +60,10 @@ static void child_close(struct kt_program *p, struct kt_child *child) {
 static void child_append(struct kt_program *p, struct kt_child *child, const char *bytes, size_t length) {
     size_t room = child->limit - child->length;
     char *grown;
+    if (child->truncated) return;  /* keep a prefix even after a failed allocation */
     if (length > room) { length = room; child->truncated = true; }
     if (!length) return;
+    if (length >= SIZE_MAX - child->length) { child->truncated = child->failed = true; return; }
     grown = kt_program_grow(p, child->output, &child->capacity, child->length + length + 1, 1);
     if (!grown) { child->truncated = child->failed = true; return; }
     child->output = grown;
@@ -161,6 +161,7 @@ static void children_release(struct kt_program *p) {
         if (!child->leave) { child->cancelled = true; child_stop(p, child); i++; continue; }
         if (!child->eof) child_close(p, child);
         (void)kt_program_allocate(p, child->output, 0);
+        p->completions--;  /* KT_SPAWN_LEAVE has no shutdown report */
         child_remove(p, i);
     }
 }
@@ -172,10 +173,8 @@ static bool children_wait(struct kt_program *p) {
     struct kt_msg dropped;
     size_t i, count = 2 + p->child_count;
     uint64_t at = kt_children_deadline(p), time = now(p);
-    struct pollfd *fds = kt_program_grow(p, p->fds, &p->fd_capacity, count, sizeof(*fds));
+    struct pollfd *fds = p->fds;  /* reserved before starting the child */
     int timeout = at <= time ? 0 : at - time < 1000 ? (int)(at - time) : 1000;
-    if (!fds) return false;
-    p->fds = fds;
     memset(fds, 0, count * sizeof(*fds));
     fds[0].fd = fds[1].fd = -1;
     for (i = 0; i < p->child_count; i++) { fds[2 + i].fd = p->children[i].fd; fds[2 + i].events = POLLIN; }
@@ -191,8 +190,14 @@ static bool children_wait(struct kt_program *p) {
 void kt_children_stop(struct kt_program *p) {
     children_release(p);
     while (p->child_count && children_wait(p)) { }
+    /* Even a failed backend wait cannot silently lose a completion. */
     while (p->child_count) {
-        (void)kt_program_allocate(p, p->children[p->child_count - 1].output, 0);
-        p->child_count--;
+        struct kt_child *child = &p->children[--p->child_count];
+        int status = -1;
+        child->failed = true;
+        p->backend->child_signal(p->context, child->pid, SIGKILL);
+        if (!child->eof) child_close(p, child);
+        (void)p->backend->child_reap(p->context, child->pid, &status);
+        child_report(p, child, status);
     }
 }

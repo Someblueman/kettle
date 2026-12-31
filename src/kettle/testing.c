@@ -29,7 +29,7 @@ struct kt_test {
     int columns, rows, exec_status;
     unsigned signals;
     unsigned char *input;
-    size_t input_length, input_capacity;
+    size_t input_at, input_length, input_capacity;
     struct kt_msg *posts;
     size_t post_at, post_count, post_capacity;
     char *frame;
@@ -94,8 +94,8 @@ static long test_read(void *context, void *buffer, size_t capacity) {
     struct kt_test *t = context;
     size_t count = t->input_length < capacity ? t->input_length : capacity;
     if (!count) return KT_READ_NONE;
-    memcpy(buffer, t->input, count);
-    memmove(t->input, t->input + count, t->input_length - count);
+    memcpy(buffer, t->input + t->input_at, count);
+    t->input_at += count;
     t->input_length -= count;
     return (long)count;
 }
@@ -150,7 +150,11 @@ static bool test_spawn(void *context, const struct kt_spawn *spawn, uint64_t id,
     struct fake_process *process = calloc(1, sizeof(*process));
     if (processes) t->processes = processes;
     if (process) process->block = kt_spawn_copy(&t->allocator, spawn, &process->info.spawn);
-    if (!processes || !process || !process->block) { free(process); return false; }
+    if (!processes || !process || !process->block) {
+        if (process) free(process->block);
+        free(process);
+        return false;
+    }
     process->info.id = id; process->info.tag = tag; process->info.running = true;
     processes[t->process_count] = process;
     *pid = (pid_t)++t->process_count; *fd = -1;
@@ -259,20 +263,37 @@ struct kt_program *kt_test_program(struct kt_test *t) { return t->program; }
  * hang its test. */
 #define STEP_TURNS 4096
 
+static size_t unread_input(const struct kt_test *t) {
+    const struct kt_program *p = t->program;
+    return t->input_length + (p->input_length - p->input_at);
+}
+
 void kt_test_step(struct kt_test *t) {
-    int turns;
-    for (turns = 0; turns < STEP_TURNS && kt_program_turn(t->program, 0); turns++) { }
+    int stalled = 0;
+    while (t->program->running && stalled < STEP_TURNS) {
+        size_t before = unread_input(t);
+        bool dispatched = kt_program_turn(t->program, 0);
+        /* A chunk of a single large paste can consume a whole read without
+         * producing a message. Drain finite input even in that case. */
+        if (unread_input(t) < before) stalled = 0;
+        else if (!dispatched) break;
+        else stalled++;
+    }
     if (!t->program->running) kt_program_end(t->program);
 }
 
 void kt_test_feed(struct kt_test *t, const void *bytes, size_t length) {
     unsigned char *input = t->input;
+    if (!length) return;
+    if (length > SIZE_MAX - t->input_length) { kt_program_fail(t->program); return; }
+    if (t->input_at && t->input_length) memmove(input, input + t->input_at, t->input_length);
+    t->input_at = 0;
     if (t->input_length + length > t->input_capacity) {
         input = realloc(t->input, t->input_length + length);
-        if (!input) return;
+        if (!input) { kt_program_fail(t->program); return; }
         t->input = input; t->input_capacity = t->input_length + length;
     }
-    if (length) memcpy(input + t->input_length, bytes, length);
+    memcpy(input + t->input_length, bytes, length);
     t->input_length += length;
 }
 

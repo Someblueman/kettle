@@ -213,7 +213,7 @@ bool kt_textinput_validate(struct kt_textinput *input);
 bool kt_textinput_insert(struct kt_textinput *input, const char *text, size_t length);
 /* The suggestion offered now, or NULL. */
 const char *kt_textinput_suggestion(const struct kt_textinput *input);
-/* Where the cursor is drawn in the placed area; false when unfocused. */
+/* False if unfocused or if the placed area has no room for a cursor. */
 bool kt_textinput_cursor(const struct kt_textinput *input, int *x, int *y);
 uint32_t kt_textinput_scope(const struct kt_textinput *input);
 struct kt_keymap kt_textinput_keymap(struct kt_textinput *input);
@@ -262,7 +262,7 @@ int kt_textarea_height(const struct kt_textarea *area, int width);
 void kt_textarea_set(struct kt_textarea *area, const char *text);
 /* Inserts at the cursor as a paste would; false when nothing fitted. */
 bool kt_textarea_insert(struct kt_textarea *area, const char *text, size_t length);
-/* Where the cursor is drawn in the placed area; false when unfocused. */
+/* False if unfocused or if the placed area has no room for a cursor. */
 bool kt_textarea_cursor(const struct kt_textarea *area, int *x, int *y);
 struct kt_keymap kt_textarea_keymap(struct kt_textarea *area);
 
@@ -517,8 +517,9 @@ struct kt_confirm {
     struct kt_binding keys[KT_CONFIRM_ACTIONS];
     struct kt_keymap_state chord;
 };
-/* Buttons "cancel" then "accept", the focus on accept. The hint for y reads
- * the accepting button's label in lower case ("y remove"). */
+/* Buttons "cancel" then "accept". Destructive questions start on cancel,
+ * other questions on accept. Set focus after init to choose another default.
+ * The hint for y reads the accepting button's label in lower case ("y remove"). */
 void kt_confirm_init(struct kt_confirm *confirm, const char *title, const char *body, const char *accept,
                      const char *cancel, bool destructive);
 enum kt_confirm_result kt_confirm_update(struct kt_confirm *confirm, const struct kt_msg *msg, struct kt_cmds *cmds);

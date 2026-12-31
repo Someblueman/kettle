@@ -11,7 +11,7 @@ static bool shell_mouse(struct demo *d, const struct kt_event *e) {
     struct kt_rect r = d->workspace.panes[3].bounds;
     char bytes[64];
     int length;
-    if (!d->model || !d->model->mouse_mode || !d->model->mouse_sgr || d->scrolling ||
+    if (!d->model || !d->model->mouse_mode || !d->model->mouse_sgr || demo_scrolling(d) ||
         e->x < r.x + 1 || e->x >= r.x + r.width - 1 || e->y < r.y + 2 || e->y >= r.y + r.height - 1) return false;
     if (e->button == 32 && d->model->mouse_mode == 1000) return true;
     d->workspace.focus = 3;
@@ -46,13 +46,13 @@ bool demo_handle(struct demo *d, const struct kt_event *e) {
         d->prefix = false;
         if (kt_event_is(e, 'q', 0)) return false;
         if (kt_event_is(e, KT_KEY_TAB, 0)) kt_workspace_focus_next(w, 1);
-        else if (kt_event_is(e, '[', 0)) d->scrolling = true;
+        else if (kt_event_is(e, '[', 0) && d->model) d->scrolling = true;
         else if (kt_event_is(e, ']', 0)) { d->scrolling = false; w->panes[3].scroll = 0; }
-        else if (kt_event_is(e, 'b', KT_MOD_CTRL) && d->model && w->focus == 3) demo_send(d, e->bytes, e->length);
+        else if (kt_event_is(e, 'b', KT_MOD_CTRL) && demo_live(d)) demo_send(d, e->bytes, e->length);
         return true;
     }
     if (kt_event_is(e, 'b', KT_MOD_CTRL)) { d->prefix = true; return true; }
-    if (d->model && w->focus == 3 && !d->scrolling) {
+    if (demo_live(d)) {
         const char *arrow = NULL;
         if (d->model->application_cursor && !e->mods) {
             if (e->key == KT_KEY_UP) arrow = "\033OA";
@@ -60,7 +60,6 @@ bool demo_handle(struct demo *d, const struct kt_event *e) {
             if (e->key == KT_KEY_RIGHT) arrow = "\033OC";
             if (e->key == KT_KEY_LEFT) arrow = "\033OD";
         }
-        w->panes[3].scroll = 0;
         demo_send(d, arrow ? arrow : e->bytes, arrow ? 3 : e->length);
         return true;
     }

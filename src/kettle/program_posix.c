@@ -402,15 +402,17 @@ void kt_session_kill(pid_t session) {
 #endif
 }
 
-static void owned_add(struct kt_posix *b, pid_t pid) {
-    size_t capacity = b->owned_capacity ? b->owned_capacity * 2 : 8;
-    pid_t *owned = b->owned;
-    if (b->owned_count == b->owned_capacity) {
-        owned = b->allocator.resize(b->allocator.context, b->owned, capacity * sizeof(*owned));
-        if (!owned) return;
-        b->owned = owned; b->owned_capacity = capacity;
-    }
-    owned[b->owned_count++] = pid;
+/* Reserve an exit-handler slot before forking an owned child. */
+static bool owned_room(struct kt_posix *b) {
+    size_t capacity;
+    pid_t *owned;
+    if (b->owned_count < b->owned_capacity) return true;
+    if (b->owned_capacity > SIZE_MAX / sizeof(*owned) / 2) return false;
+    capacity = b->owned_capacity ? b->owned_capacity * 2 : 8;
+    owned = b->allocator.resize(b->allocator.context, b->owned, capacity * sizeof(*owned));
+    if (!owned) return false;
+    b->owned = owned; b->owned_capacity = capacity;
+    return true;
 }
 
 static void owned_remove(struct kt_posix *b, pid_t pid) {
@@ -469,6 +471,7 @@ static bool posix_start(void *context, const struct kt_spawn *spawn, uint64_t id
     bool failed;
     pid_t child;
     (void)id; (void)tag;
+    if (spawn->on_exit == KT_SPAWN_KILL && !owned_room(b)) return false;
     if (!pair_open(out)) return false;
     if (!pair_open(report)) { pair_close(out); return false; }
     child = fork();
@@ -482,7 +485,7 @@ static bool posix_start(void *context, const struct kt_spawn *spawn, uint64_t id
         if (child > 0) { (void)kill(child, SIGKILL); reap_blocking(child); }
         return false;
     }
-    if (spawn->on_exit == KT_SPAWN_KILL) owned_add(b, child);
+    if (spawn->on_exit == KT_SPAWN_KILL) b->owned[b->owned_count++] = child;
     *pid = child; *fd = out[0];
     return true;
 }

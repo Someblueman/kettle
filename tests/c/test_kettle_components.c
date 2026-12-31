@@ -339,6 +339,12 @@ static void list_filter(void) {
     /* Filtering: characters go to the filter, matches are ranked and
      * highlighted, headers drop out. */
     kt_list_filter_storage(&list, matches, 16);
+    CHECK(kt_list_select(&list, 6));
+    kt_list_set_filter(&list, "run");
+    CHECK(kt_list_index(&list) == 6);
+    kt_list_set_filter(&list, "");
+    CHECK(kt_list_index(&list) == 6);
+    CHECK(kt_list_select(&list, 1));
     CHECK(kt_list_update(&list, &slash, NULL) == KT_LIST_HANDLED && list.filtering);
     {
         struct kt_msg r = key('r', 0), u = key('u', 0), n = key('n', 0), j = key('j', 0), back = key(KT_KEY_BACKSPACE, 0);
@@ -613,6 +619,13 @@ static void viewport_canvas(void) {
     blank(12, 4, true);
     kt_viewport_view(&v, &canvas, v.area);
     CHECK(!strcmp(row(2), " is longer"));
+    /* A copied row also repairs wide glyphs underneath both edges. */
+    kt_text(&canvas, (struct kt_rect){0, 0, 12, 1}, "茶12345678茶", KT_BASE);
+    kt_viewport_view(&v, &canvas, (struct kt_rect){1,0,10,1});
+    CHECK(cell(0, 0)->width == 1 && cell(11, 0)->width == 1);
+    v.top = 0;
+    kt_viewport_view(&v, &canvas, (struct kt_rect){10,0,10,1});
+    CHECK(cell(11, 0)->width == 1 && cell(11, 0)->glyph == ' ');
 }
 
 /* ---- confirm ------------------------------------------------------------- */
@@ -623,6 +636,8 @@ static void confirm(void) {
     struct kt_msg tab = key(KT_KEY_TAB, 0), other = key('x', 0);
     kt_confirm_init(&c, "Remove head", "Remove feature-live?\n\nCloses its terminal and deletes the worktree.",
                     "Remove", "Cancel", true);
+    CHECK(c.focus == c.cancel && kt_confirm_update(&c, &enter, NULL) == KT_CONFIRM_CANCELLED);
+    CHECK(kt_confirm_update(&c, &tab, NULL) == KT_CONFIRM_HANDLED && c.focus == c.accept);
     /* Body rows (a line, a blank line, two wrapped) and six of panel. */
     CHECK(kt_confirm_height(&c, 40) == 4 + 6);
     kt_confirm_place(&c, (struct kt_rect){1, 1, 40, 10});
@@ -678,6 +693,7 @@ static void confirm_scroll(void) {
     struct kt_msg down = key(KT_KEY_DOWN, 0), up = key('k', 0), page = key(KT_KEY_PAGE_DOWN, 0);
     struct kt_msg enter = key(KT_KEY_ENTER, 0), space = key(' ', 0), tab = key(KT_KEY_TAB, 0), y = key('y', 0);
     kt_confirm_init(&c, "Install", "one\ntwo\nthree\nfour\nfive\nsix\nseven", "Approve", "Decline", false);
+    CHECK(c.focus == c.accept && kt_confirm_update(&c, &enter, NULL) == KT_CONFIRM_ACCEPTED);
     c.keyed = true;
     c.focus = c.cancel;
     /* Seven body rows, and room for three in a box six rows high. */
@@ -739,6 +755,9 @@ static void form_view(void) {
     CHECK(kt_form_height(&form, 50) == 3 + 1 + 2 + 1 + 2 + 4);
     kt_form_place(&form, (struct kt_rect){0, 0, 50, 13});
     CHECK(name_input.focused && name_input.area.y == 3 && name_input.area.x == 3 && name_input.area.width == 44);
+    kt_textinput_set(&name_input, "");
+    CHECK(!name_input.valid);
+    CHECK(kt_textinput_insert(&name_input, "fix", 3) && name_input.valid);
     kt_textinput_set(&name_input, "fix-login-redirect");
     blank(52, 14, true);
     kt_form_view(&form, &canvas, form.area);

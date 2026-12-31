@@ -35,9 +35,11 @@ bool kt_pen_row(struct kt_pen *pen, const struct kt_canvas *c, int row, FILE *ou
     int x;
     for (x = 0; x < c->width; x++) {
         const struct kt_cell *cell = &c->cells[(size_t)row * (size_t)c->stride + (size_t)x];
-        if (!cell->width) continue;
+        if (!cell->width && x > 0) continue;
         if (pen->paint && !pen_move(pen, cell, out)) return false;
-        if (!glyphs(out, cell)) return false;
+        if (!cell->width || (cell->width == 2 && x + 1 == c->width)) {
+            if (fputc(' ', out) == EOF) return false;
+        } else if (!glyphs(out, cell)) return false;
     }
     return !ferror(out);
 }

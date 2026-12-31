@@ -1,4 +1,5 @@
 #include "terminal_internal.h"
+#include "output_internal.h"
 #include <string.h>
 
 struct kt_screen *kt_term_screen(struct kt_terminal_model *t) {
@@ -85,8 +86,10 @@ static bool join_glyph(struct kt_terminal_model *t, struct kt_screen *s, uint32_
     enum kt_join join = kt_cell_join(base, cp);
     if (join == KT_JOIN_NONE) return false;
     if (join == KT_JOIN_DROP) return true;
-    if (base->combining_count < KT_COMBINING_MAX) base->combining[base->combining_count++] = cp;
-    if (join == KT_JOIN_WIDEN && !s->wrap_pending && x + 1 < c->width && x + 1 == s->x) {
+    /* Never emit a two-column sequence in the final single cell. */
+    if (join == KT_JOIN_WIDEN && (s->wrap_pending || x + 1 >= c->width || x + 1 != s->x)) return true;
+    kt_store_join(base, cp);
+    if (join == KT_JOIN_WIDEN) {
         struct kt_cell *next = base + 1;
         if (next->width == 2 && x + 2 < c->width) next[1] = kt_term_blank(t);
         *next = *base; next->glyph = ' '; next->width = 0; next->combining_count = 0;
@@ -170,8 +173,8 @@ bool kt_term_init(struct kt_terminal_model *t, struct kt_cell *primary, struct k
     memset(t, 0, sizeof(*t));
     t->max_columns = max_columns; t->max_rows = max_rows;
     t->history = history; t->history_rows = history_rows;
-    t->primary.canvas = (struct kt_canvas){primary, columns, rows, max_columns, true};
-    t->alternate.canvas = (struct kt_canvas){alternate, columns, rows, max_columns, true};
+    t->primary.canvas = (struct kt_canvas){primary, columns, rows, max_columns, true, false, false};
+    t->alternate.canvas = (struct kt_canvas){alternate, columns, rows, max_columns, true, false, false};
     kt_term_reset(t);
     return true;
 }
@@ -196,24 +199,12 @@ bool kt_term_resize(struct kt_terminal_model *t, int columns, int rows) {
     return true;
 }
 
-/* A stored cell as painted into out: edge-split wide cells become spaces and
- * ASCII surfaces get the readable approximation in the same columns. */
-static struct kt_cell drawn_cell(const struct kt_cell *row, int x, const struct kt_canvas *out) {
-    struct kt_cell cell = row[x];
-    if ((!cell.width && !x) || (cell.width == 2 && x + 1 == out->width)) {
-        cell.glyph = ' '; cell.width = 1; cell.combining_count = 0;
-    }
-    if (!out->unicode && (cell.glyph > 126 || !cell.width || cell.combining_count)) {
-        cell.glyph = cell.width ? kt_ascii_fallback(cell.glyph) : ' ';
-        cell.width = 1; cell.combining_count = 0;
-    }
-    return cell;
-}
-
 void kt_term_draw(const struct kt_terminal_model *t, struct kt_canvas *out, size_t scroll, bool cursor) {
     const struct kt_screen *s = t->alternate_active ? &t->alternate : &t->primary;
     size_t history = t->alternate_active ? 0 : t->history_count;
-    int y, x;
+    /* History can be wider than the live terminal after a resize. Clip
+     * to both surfaces and repair a split glyph at either edge. */
+    int y, width = out->width < s->canvas.width ? out->width : s->canvas.width;
     if (scroll > history) scroll = history;
     kt_clear(out, KT_BASE);
     for (y = 0; y < out->height && y < s->canvas.height; y++) {
@@ -221,11 +212,11 @@ void kt_term_draw(const struct kt_terminal_model *t, struct kt_canvas *out, size
         const struct kt_cell *row = logical < history ?
             t->history + ((t->history_start + logical) % t->history_rows) * (size_t)t->max_columns :
             s->canvas.cells + (logical - history) * (size_t)t->max_columns;
-        for (x = 0; x < out->width && x < s->canvas.width; x++) {
-            struct kt_cell cell = drawn_cell(row, x, out);
-            if (cursor && !scroll && t->cursor_visible && y == s->y &&
-                (x == s->x || (s->x > 0 && x == s->x - 1 && !row[s->x].width))) cell.attributes ^= KT_REVERSE;
-            out->cells[(size_t)y * (size_t)out->stride + (size_t)x] = cell;
+        if (width > 0) kt_copy_cells(out, 0, y, row, width);
+        if (cursor && !scroll && t->cursor_visible && y == s->y && s->x < width) {
+            struct kt_cell *cell = out->cells + (size_t)y * (size_t)out->stride + (size_t)s->x;
+            cell->attributes ^= KT_REVERSE;
+            if (s->x > 0 && !row[s->x].width) cell[-1].attributes ^= KT_REVERSE;
         }
     }
 }

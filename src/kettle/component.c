@@ -1,5 +1,6 @@
 #include "component_internal.h"
 #include "output_internal.h"
+#include <limits.h>
 #include <string.h>
 
 /* What the components share: paragraphs, key dispatch, row scrolling and
@@ -274,6 +275,53 @@ struct kt_rect kt_ui_dialog(struct kt_canvas *canvas, struct kt_rect area, const
 
 /* ---- positions in edited text ------------------------------------------- */
 
+static void reverse_bytes(char *bytes, size_t length) {
+    size_t i;
+    for (i = 0; i < length / 2; i++) {
+        char tmp = bytes[i];
+        bytes[i] = bytes[length - i - 1];
+        bytes[length - i - 1] = tmp;
+    }
+}
+
+size_t kt_ui_insert(char *text, size_t length, size_t capacity, size_t cursor, const char *bytes,
+                    size_t count, size_t remaining, bool multiline) {
+    size_t at = 0, added = 0;
+    /* Normalize into the free space at the end. The source may itself be
+     * a slice of the field. Only complete scalars consume space. */
+    while (at < count && remaining && length + added + 1 < capacity) {
+        char encoded[4];
+        uint32_t cp;
+        size_t n;
+        if ((unsigned char)bytes[at] >= 0x20 && (unsigned char)bytes[at] < 0x7f) {
+            text[length + added++] = bytes[at++];
+            remaining--;
+            continue;
+        }
+        at += kt_next_scalar(bytes + at, count - at, &cp);
+        if (cp == '\r' && multiline) {
+            cp = '\n';
+            if (at < count && bytes[at] == '\n') at++;
+        }
+        if (cp == '\t' || (!multiline && (cp == '\n' || cp == '\r'))) cp = ' ';
+        if ((cp < 0x20 && cp != '\n') || (cp >= 0x7f && cp < 0xa0)) continue;
+        n = kt_utf8_encode(cp, encoded);
+        if (n > capacity - length - added - 1) break;
+        memcpy(text + length + added, encoded, n);
+        added += n;
+        remaining--;
+    }
+    /* Rotate [suffix][paste] into [paste][suffix] in place. Each byte
+     * moves a constant number of times even for a large paste at Home. */
+    if (added && cursor < length) {
+        reverse_bytes(text + cursor, length - cursor);
+        reverse_bytes(text + length, added);
+        reverse_bytes(text + cursor, length - cursor + added);
+    }
+    text[length + added] = '\0';
+    return added;
+}
+
 size_t kt_ui_before(const char *text, size_t at) {
     if (!at) return 0;
     at--;
@@ -288,7 +336,7 @@ size_t kt_ui_after(const char *text, size_t length, size_t at) {
 
 int kt_ui_columns(const char *text, size_t from, size_t to) {
     int width = 0;
-    if (to > from) (void)kt_text_fit(text + from, to - from, 1 << 20, &width);
+    if (to > from) (void)kt_text_fit(text + from, to - from, INT_MAX, &width);
     return width;
 }
 

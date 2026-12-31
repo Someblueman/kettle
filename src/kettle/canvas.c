@@ -7,6 +7,7 @@ bool kt_init(struct kt_canvas *out, struct kt_cell *cells, size_t capacity,
     if (!out || !cells || width < 1 || height < 1 || width > 4096 || height > 4096 ||
         (size_t)width * (size_t)height > capacity) return false;
     out->cells = cells; out->stride = width; out->width = width; out->height = height; out->unicode = unicode;
+    out->has_left = out->has_right = false;
     kt_clear(out, KT_BASE);
     return true;
 }
@@ -37,6 +38,8 @@ bool kt_canvas_view(struct kt_canvas *out, const struct kt_canvas *parent, struc
     if (!out || !parent || r.x < 0 || r.y < 0 || r.width < 1 || r.height < 1 ||
         (int64_t)r.x + r.width > parent->width || (int64_t)r.y + r.height > parent->height) return false;
     *out = *parent;
+    out->has_left = parent->has_left || r.x > 0;
+    out->has_right = parent->has_right || r.x + r.width < parent->width;
     out->cells = parent->cells + (size_t)r.y * (size_t)parent->stride + (size_t)r.x;
     out->width = r.width; out->height = r.height;
     return true;
@@ -56,14 +59,36 @@ void kt_clear(struct kt_canvas *c, struct kt_style style) {
     if (style.fg == KT_KEEP) style.fg = KT_DEFAULT;
     if (style.bg == KT_KEEP) style.bg = KT_DEFAULT;
     cell = blank(style);
-    for (y = 0; y < c->height; y++) for (x = 0; x < c->width; x++)
-        c->cells[(size_t)y * (size_t)c->stride + (size_t)x] = cell;
+    for (y = 0; y < c->height; y++) {
+        struct kt_cell *row = c->cells + (size_t)y * (size_t)c->stride;
+        /* Root cells may be uninitialized on the first clear. */
+        if (c->has_left && !row[0].width) row[-1] = blank(kt_cell_style(row - 1));
+        if (c->has_right && row[c->width - 1].width == 2)
+            row[c->width] = blank(kt_cell_style(row + c->width));
+        for (x = 0; x < c->width; x++) row[x] = cell;
+    }
 }
 
 static void erase_partner(struct kt_canvas *c, int x, int y) {
     struct kt_cell *cell = &c->cells[(size_t)y * (size_t)c->stride + (size_t)x];
-    if (!cell->width && x > 0) cell[-1] = blank(kt_cell_style(cell));
-    if (cell->width == 2 && x + 1 < c->width) cell[1] = blank(kt_cell_style(cell));
+    if (!cell->width && (x > 0 || c->has_left)) cell[-1] = blank(kt_cell_style(cell - 1));
+    if (cell->width == 2 && (x + 1 < c->width || c->has_right)) cell[1] = blank(kt_cell_style(cell + 1));
+}
+
+void kt_copy_cells(struct kt_canvas *c, int x, int y, const struct kt_cell *from, int count) {
+    struct kt_cell *to = c->cells + (size_t)y * (size_t)c->stride + (size_t)x;
+    int i;
+    bool left = !to->width && (x || c->has_left);
+    bool right = to[count - 1].width == 2 && (x + count < c->width || c->has_right);
+    memmove(to, from, (size_t)count * sizeof(*to));
+    if (left) to[-1] = blank(kt_cell_style(to - 1));
+    if (right) to[count] = blank(kt_cell_style(to + count));
+    if (!to->width) *to = blank(kt_cell_style(to));
+    if (to[count - 1].width == 2) to[count - 1] = blank(kt_cell_style(to + count - 1));
+    if (!c->unicode) for (i = 0; i < count; i++) {
+        to[i].glyph = to[i].width ? kt_ascii_fallback(to[i].glyph) : ' ';
+        to[i].width = 1; to[i].combining_count = 0;
+    }
 }
 
 /* The part of `r` that is on the canvas; empty when none is. */
@@ -88,7 +113,8 @@ void kt_fill(struct kt_canvas *c, struct kt_rect r, struct kt_style style) {
     for (y = r.y; y < r.y + r.height; y++) for (x = r.x; x < r.x + r.width; x++) {
         struct kt_cell *cell = &c->cells[(size_t)y * (size_t)c->stride + (size_t)x];
         /* A wide cell the edge cuts through loses its other half as well. */
-        if (x == r.x || x == r.x + r.width - 1) erase_partner(c, x, y);
+        if ((x == r.x && !cell->width) || (x == r.x + r.width - 1 && cell->width == 2))
+            erase_partner(c, x, y);
         *cell = blank(over(cell, style));
     }
 }
@@ -126,8 +152,9 @@ static struct kt_cell *join_base(struct kt_canvas *c, struct kt_rect r, int x) {
 static int join_scalar(struct kt_canvas *c, struct kt_rect r, int x, struct kt_cell *base, uint32_t cp, bool widen) {
     struct kt_cell *next;
     if (!c->unicode) return 0;
-    if (base->combining_count < KT_COMBINING_MAX) base->combining[base->combining_count++] = cp;
-    if (!widen || x >= c->width || x >= r.x + r.width) return 0;
+    if (widen && (x >= c->width || x >= (int64_t)r.x + r.width)) return -1;
+    kt_store_join(base, cp);
+    if (!widen) return 0;
     erase_partner(c, x, r.y);
     next = &c->cells[(size_t)r.y * (size_t)c->stride + (size_t)x];
     *next = *base; next->width = 0; next->glyph = ' '; next->combining_count = 0;
@@ -147,7 +174,7 @@ int kt_put_scalar(struct kt_canvas *c, struct kt_rect r, int x, uint32_t cp, str
     if (join != KT_JOIN_NONE) return join_scalar(c, r, x, base, cp, join == KT_JOIN_WIDEN);
     width = kt_codepoint_width(cp);
     if (width < 0) { cp = '?'; width = 1; }
-    if ((int64_t)x + width > (int64_t)r.x + r.width || x + width > c->width) return -1;
+    if ((int64_t)x + width > (int64_t)r.x + r.width || x > c->width - width) return -1;
     erase_partner(c, x, r.y);
     if (width == 2) erase_partner(c, x + 1, r.y);
     cell = &c->cells[(size_t)r.y * (size_t)c->stride + (size_t)x];

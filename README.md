@@ -25,7 +25,9 @@ smooth movement. You write three functions, and it does the rest.
 </p>
 
 That is [`brew`](examples/brew.c), a tea timer in one C file. The kettle, the
-steam and the big figures are ordinary terminal text. Put it on yourself:
+steam and the big figures are ordinary terminal text. To try it, use a UTF-8
+terminal on Linux or macOS with GNU make and a C99 compiler such as GCC or
+Clang.
 
 ```sh
 git clone https://github.com/Someblueman/kettle
@@ -34,15 +36,21 @@ make examples
 build/kettle-brew --fast
 ```
 
+Use the arrow keys to choose a tea, **Enter** to brew and **q** to quit.
+Press **Esc** to leave a dialog first. The compact layout fits 74×24. Try
+100×30 for the full animation. Drop `--fast` to steep in real time.
+
 ## Why Kettle
 
-- **Nothing to install first.** No ncurses, no package manager, no runtime. It is
-  C99 and the system's own libraries, and you can copy it into your project.
-- **Small.** The [counter example](examples/counter.c) is a complete program that strips
-  to 84 KB, with Kettle inside it.
-- **Quiet.** A program with nothing to do sleeps. When something changes, only
-  the cells that changed are written, which you notice over a slow connection.
-- **It cleans up.** The terminal is put back as it was, even after a crash.
+- **No third-party libraries.** Kettle uses C99 and the system libraries.
+  You can copy its sources into your project.
+- **Small.** The [counter example](examples/counter.c) includes Kettle in
+  about 85 KB when stripped on x86-64 Linux with GCC 14 and `-O2`.
+- **Quiet.** An idle program sleeps. Kettle writes changed runs of cells
+  and can include short gaps to keep words together.
+- **Terminal cleanup.** Kettle restores terminal settings on normal exit and
+  attempts recovery on several fatal signals. An uncatchable kill such as
+  `SIGKILL` prevents cleanup.
 - **You can test it.** A test presses keys, moves the clock and reads the screen,
   without a terminal and without waiting.
 
@@ -89,12 +97,20 @@ int main(void) {
 }
 ```
 
-Install Kettle and build it with GNU make and any C99 compiler:
+Save the program as `app.c`. Run these commands in the Kettle checkout
+to install for your account. This build command uses `pkg-config` to find
+the installed headers and library.
 
 ```sh
-sudo make install          # or: make install PREFIX=$HOME/.local
+make install PREFIX="$HOME/.local"
+export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 cc -std=c99 app.c $(pkg-config --cflags --libs kettle) -o app
+./app
 ```
+
+Press **+** or **-** to count and **q** to quit. Keep the export in your
+shell profile for future builds. For a system install, `sudo make install`
+uses `/usr/local` by default.
 
 You can also copy `src/kettle` into your project and compile its `.c` files with
 your own.
@@ -194,16 +210,23 @@ Have you made something with Kettle? Open an issue and show it.
 ## Good to know
 
 - **It is young.** The API still changes and there is no stable release yet, so
-  pin a commit.
+  record the full hash with `git rev-parse HEAD`. Use `git switch --detach <hash>`
+  in a fresh clone to build that version. Rebuild applications and the library
+  together when upgrading.
 - **Linux and macOS** are tested. The runtime needs POSIX, so there is no Windows
   support. The drawing core is plain C99 without system calls, and `make core`
   builds only that.
-- **Wide characters and emoji** take the right number of cells. Right-to-left
-  text is not reordered.
+- **Terminal support.** Use an interactive terminal with ANSI cursor addressing.
+  Mouse reporting, bracketed paste and colour depend on the emulator. Raw mode
+  delivers Ctrl-C as a key. See [example controls](src/kettle/README.md#run-the-examples).
+- **Unicode.** A cell stores its base character and up to three joined scalars.
+  Longer emoji can appear shortened. Widths can differ by font or terminal,
+  and right-to-left text is not reordered. See the [text limits](src/kettle/README.md#text-and-sizing-limits).
 
 To work on Kettle itself, run `make check`. It tests the library, the programs in
 the documentation and the examples on real pseudo-terminals. `make sanitize` adds
-the compiler's memory and undefined behaviour checks.
+the compiler's undefined behaviour checks and, on Linux, memory checks.
+`make bench` prints median CPU times for text editing and wrapped logs.
 
 ## License
 

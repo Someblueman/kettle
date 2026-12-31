@@ -178,9 +178,10 @@ static enum kt_list_result filtered(struct kt_list *l, size_t before) {
 }
 
 void kt_list_set_filter(struct kt_list *l, const char *text) {
+    size_t keep = kt_list_index(l);
     kt_textinput_set(&l->filter, text);
     l->top = 0;
-    refilter(l, kt_list_index(l));
+    refilter(l, keep);
 }
 
 static enum kt_list_result clear_filter(struct kt_list *l) {
@@ -296,9 +297,10 @@ void kt_list_init(struct kt_list *l, kt_list_item_fn item, void *context, size_t
 }
 
 void kt_list_filter_storage(struct kt_list *l, struct kt_match *matches, size_t capacity) {
+    size_t keep = kt_list_index(l);
     l->matches = capacity ? matches : NULL;
     l->match_capacity = capacity;
-    refilter(l, kt_list_index(l));
+    refilter(l, keep);
 }
 
 void kt_list_set_count(struct kt_list *l, size_t count) {

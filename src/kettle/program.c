@@ -26,7 +26,11 @@ void *kt_program_grow(struct kt_program *p, void *items, size_t *capacity, size_
     size_t next = *capacity ? *capacity : 8;
     void *grown;
     if (needed <= *capacity) return items;
-    while (next < needed) next *= 2;
+    if (!size || needed > SIZE_MAX / size) return NULL;
+    while (next < needed) {
+        if (next > SIZE_MAX / size / 2) { next = needed; break; }
+        next *= 2;
+    }
     grown = kt_program_allocate(p, items, next * size);
     if (grown) *capacity = next;
     return grown;
@@ -59,22 +63,38 @@ struct kt_msg kt_program_message(uint32_t type, uint64_t tag) {
     return msg;
 }
 
-/* Inserts at `index` messages behind the front; `owned` is freed after the
- * message has been through update. */
+/* Leave one slot free for each accepted spawn. A completion can then
+ * always be delivered, even if the allocator later refuses every request. */
+static bool queue_room(struct kt_program *p) {
+    struct kt_queued *items;
+    if (p->queue_count + p->completions < p->queue_capacity) return true;
+    if (p->queue_head) {
+        p->queue_count -= p->queue_head;
+        memmove(p->queue, p->queue + p->queue_head, p->queue_count * sizeof(*items));
+        p->queue_head = 0;
+        return true;
+    }
+    items = kt_program_grow(p, p->queue, &p->queue_capacity,
+                            p->queue_count + p->completions + 1, sizeof(*items));
+    if (!items) { kt_program_fail(p); return false; }
+    p->queue = items;
+    return true;
+}
+
+/* Inserts at `index` messages behind the front. The program owns `owned`
+ * even if insertion fails. */
 static bool queue_insert(struct kt_program *p, size_t index, const struct kt_msg *msg, void *owned) {
-    struct kt_queued *items, *slot;
+    struct kt_queued *slot;
     size_t at;
     if (p->queue_head == p->queue_count) p->queue_head = p->queue_count = 0;
     if (!index && p->queue_head) {
         slot = &p->queue[--p->queue_head];
     } else {
-        items = kt_program_grow(p, p->queue, &p->queue_capacity, p->queue_count + 1, sizeof(*items));
-        if (!items) { (void)kt_program_allocate(p, owned, 0); return false; }
-        p->queue = items;
+        if (!queue_room(p)) { (void)kt_program_allocate(p, owned, 0); return false; }
         at = p->queue_head + index;
-        memmove(items + at + 1, items + at, (p->queue_count - at) * sizeof(*items));
+        memmove(p->queue + at + 1, p->queue + at, (p->queue_count - at) * sizeof(*slot));
         p->queue_count++;
-        slot = &items[at];
+        slot = &p->queue[at];
     }
     slot->msg = *msg; slot->owned = owned;
     return true;
@@ -97,13 +117,14 @@ static bool queue_pop(struct kt_program *p, struct kt_msg *msg) {
 
 /* A cancelled timer or watch must not be heard from again, including through
  * a message that was already waiting. */
-static void queue_purge(struct kt_program *p, uint64_t id) {
-    size_t from, to = p->queue_head;
+static void queue_purge(struct kt_program *p, uint64_t id, size_t *posts) {
+    size_t from, to = p->queue_head, posted_end = p->queue_head + *posts;
     for (from = p->queue_head; from < p->queue_count; from++) {
         const struct kt_msg *msg = &p->queue[from].msg;
         bool timer = msg->type == KT_MSG_TIMER && msg->u.timer.id == id;
         bool watch = msg->type == KT_MSG_FD && msg->u.fd.id == id;
         if (!timer && !watch) p->queue[to++] = p->queue[from];
+        else if (from < posted_end) (*posts)--;
     }
     p->queue_count = to;
 }
@@ -119,7 +140,8 @@ static uint64_t now(const struct kt_program *p) { return p->backend->now(p->cont
 /* Whole events only, so a truncated paste never ends inside a character. */
 static void paste_append(struct kt_program *p, const char *bytes, size_t length) {
     char *grown;
-    if (p->paste_truncated || length > p->options.paste_limit - p->paste_length) {
+    if (p->paste_truncated || length > p->options.paste_limit - p->paste_length ||
+        length >= SIZE_MAX - p->paste_length) {
         p->paste_truncated = true;
         return;
     }
@@ -174,7 +196,7 @@ static bool input_decode(struct kt_program *p) {
     struct kt_event event;
     uint64_t wait;
     if (p->input_at == p->input_length) return false;
-    while (p->input_at < p->input_length && p->queue_head == p->queue_count)
+    while (p->running && p->input_at < p->input_length && p->queue_head == p->queue_count)
         if (kt_input_feed(&p->decoder, p->input[p->input_at++], &event)) input_event(p, &event);
     wait = p->input_at == p->input_length ? open_wait(p) : KT_NEVER;
     if (wait != KT_NEVER) p->escape_at = now(p) + wait;
@@ -205,9 +227,9 @@ static void escape_flush(struct kt_program *p) {
 
 static struct kt_cmd *command(struct kt_cmds *cmds, enum kt_cmd_type type) {
     struct kt_cmd *items;
-    if (!cmds || !cmds->program) return NULL;
+    if (!cmds || !cmds->program || !cmds->program->running) return NULL;
     items = kt_program_grow(cmds->program, cmds->items, &cmds->capacity, cmds->count + 1, sizeof(*items));
-    if (!items) return NULL;
+    if (!items) { kt_program_fail(cmds->program); return NULL; }
     cmds->items = items;
     memset(&items[cmds->count], 0, sizeof(*items));
     items[cmds->count].type = type;
@@ -224,16 +246,52 @@ void kt_cmd_quit(struct kt_cmds *cmds, int status) {
     if (cmd) cmd->u.status = status;
 }
 
+uint64_t kt_cmd_now(const struct kt_cmds *cmds) {
+    return cmds && cmds->program ? now(cmds->program) : 0;
+}
+
+/* Reserve storage before handing an id to the caller. Commands in a
+ * batch do not become active until update returns. */
+static bool poll_room(struct kt_program *p, size_t needed) {
+    struct pollfd *fds = kt_program_grow(p, p->fds, &p->fd_capacity, needed, sizeof(*fds));
+    if (!fds) { kt_program_fail(p); return false; }
+    p->fds = fds;
+    return true;
+}
+
+static uint64_t command_failed(struct kt_cmds *cmds) {
+    cmds->count--;
+    kt_program_fail(cmds->program);
+    return 0;
+}
+
 uint64_t kt_cmd_timer(struct kt_cmds *cmds, uint64_t tag, uint64_t delay_ms, uint64_t interval_ms) {
     struct kt_cmd *cmd = command(cmds, KT_CMD_TIMER);
+    struct kt_program *p;
+    struct kt_timer *timers;
     if (!cmd) return 0;
+    p = cmds->program;
+    timers = kt_program_grow(p, p->timers, &p->timer_capacity, p->timer_count + cmds->timers + 1, sizeof(*timers));
+    if (!timers) return command_failed(cmds);
+    p->timers = timers;
+    cmds->timers++;
     cmd->u.timer.delay = delay_ms; cmd->u.timer.interval = interval_ms;
     return command_id(cmds, cmd, tag);
 }
 
 uint64_t kt_cmd_watch(struct kt_cmds *cmds, uint64_t tag, int fd, short events) {
     struct kt_cmd *cmd = fd < 0 ? NULL : command(cmds, KT_CMD_WATCH);
+    struct kt_program *p;
+    struct kt_watch *watches;
+    size_t count;
     if (!cmd) return 0;
+    p = cmds->program;
+    count = p->watch_count + cmds->watches + 1;
+    watches = kt_program_grow(p, p->watches, &p->watch_capacity, count, sizeof(*watches));
+    if (!watches) return command_failed(cmds);
+    p->watches = watches;
+    if (!poll_room(p, 2 + count + p->completions)) return command_failed(cmds);
+    cmds->watches++;
     cmd->u.watch.fd = fd; cmd->u.watch.events = events;
     return command_id(cmds, cmd, tag);
 }
@@ -285,17 +343,29 @@ static struct kt_cmd *command_spawn(struct kt_cmds *cmds, enum kt_cmd_type type,
     struct kt_cmd *cmd;
     struct kt_spawn copy;
     void *block;
-    if (!cmds || !cmds->program || !spawn || !spawn->argv || !spawn->argv[0]) return NULL;
+    if (!cmds || !cmds->program || !cmds->program->running || !spawn || !spawn->argv || !spawn->argv[0]) return NULL;
     block = kt_spawn_copy(&cmds->program->options.allocator, spawn, &copy);
-    cmd = block ? command(cmds, type) : NULL;
-    if (!cmd) { if (block) (void)kt_program_allocate(cmds->program, block, 0); return NULL; }
+    if (!block) { kt_program_fail(cmds->program); return NULL; }
+    cmd = command(cmds, type);
+    if (!cmd) { (void)kt_program_allocate(cmds->program, block, 0); return NULL; }
     cmd->u.spawn.spec = copy; cmd->u.spawn.block = block;
     return cmd;
 }
 
 uint64_t kt_cmd_spawn(struct kt_cmds *cmds, uint64_t tag, const struct kt_spawn *spawn) {
     struct kt_cmd *cmd = command_spawn(cmds, KT_CMD_SPAWN, spawn);
-    return cmd ? command_id(cmds, cmd, tag) : 0;
+    struct kt_program *p;
+    struct kt_child *children;
+    if (!cmd) return 0;
+    p = cmds->program;
+    children = kt_program_grow(p, p->children, &p->child_capacity, p->completions + 1, sizeof(*children));
+    if (children) p->children = children;
+    if (!children || !queue_room(p) || !poll_room(p, 3 + p->watch_count + cmds->watches + p->completions)) {
+        (void)kt_program_allocate(p, cmd->u.spawn.block, 0);
+        return command_failed(cmds);
+    }
+    p->completions++;
+    return command_id(cmds, cmd, tag);
 }
 
 void kt_cmd_exec(struct kt_cmds *cmds, uint64_t tag, char *const argv[]) {
@@ -328,21 +398,13 @@ void kt_cmd_post(struct kt_cmds *cmds, const struct kt_msg *msg) {
 /* ---- performing commands ------------------------------------------------ */
 
 static void timer_start(struct kt_program *p, const struct kt_cmd *cmd) {
-    struct kt_timer *timers = kt_program_grow(p, p->timers, &p->timer_capacity, p->timer_count + 1, sizeof(*timers));
-    struct kt_timer *timer;
-    if (!timers) return;
-    p->timers = timers;
-    timer = &timers[p->timer_count++];
+    struct kt_timer *timer = &p->timers[p->timer_count++];
     timer->id = cmd->id; timer->tag = cmd->tag;
     timer->at = now(p) + cmd->u.timer.delay; timer->interval = cmd->u.timer.interval;
 }
 
 static void watch_start(struct kt_program *p, const struct kt_cmd *cmd) {
-    struct kt_watch *watches = kt_program_grow(p, p->watches, &p->watch_capacity, p->watch_count + 1, sizeof(*watches));
-    struct kt_watch *watch;
-    if (!watches) return;
-    p->watches = watches;
-    watch = &watches[p->watch_count++];
+    struct kt_watch *watch = &p->watches[p->watch_count++];
     watch->id = cmd->id; watch->tag = cmd->tag;
     watch->fd = cmd->u.watch.fd; watch->events = cmd->u.watch.events;
 }
@@ -355,12 +417,12 @@ static void watch_remove(struct kt_program *p, size_t index) {
     memmove(p->watches + index, p->watches + index + 1, (--p->watch_count - index) * sizeof(*p->watches));
 }
 
-static void cancel(struct kt_program *p, uint64_t id) {
+static void cancel(struct kt_program *p, uint64_t id, size_t *posts) {
     size_t i;
     if (kt_child_cancel(p, id)) return;
     for (i = 0; i < p->timer_count; i++) if (p->timers[i].id == id) { timer_remove(p, i); break; }
     for (i = 0; i < p->watch_count; i++) if (p->watches[i].id == id) { watch_remove(p, i); break; }
-    queue_purge(p, id);
+    queue_purge(p, id, posts);
 }
 
 /* The terminal goes back to the state it was found in while something else
@@ -430,10 +492,12 @@ static void perform_one(struct kt_program *p, struct kt_cmd *cmd, size_t *posts)
     case KT_CMD_WATCH: watch_start(p, cmd); break;
     case KT_CMD_SPAWN: kt_child_start(p, cmd->id, cmd->tag, &cmd->u.spawn.spec); break;
     case KT_CMD_EXEC: exec_run(p, cmd); break;
-    case KT_CMD_CANCEL: cancel(p, cmd->id); break;
+    case KT_CMD_CANCEL: cancel(p, cmd->id, posts); break;
     case KT_CMD_SUSPEND: suspend(p); break;
     /* Posts go ahead of everything already waiting, in the order queued. */
-    case KT_CMD_POST: (void)queue_insert(p, (*posts)++, &cmd->u.msg, NULL); break;
+    case KT_CMD_POST:
+        if (queue_insert(p, *posts, &cmd->u.msg, NULL)) (*posts)++;
+        break;
     case KT_CMD_REPAINT: kt_present_invalidate(&p->presenter); break;
     /* The presenter repaints when it is handed another theme. */
     case KT_CMD_THEME: p->paint.theme = cmd->u.theme; p->dirty = true; break;
@@ -447,12 +511,16 @@ static void commands_release(struct kt_program *p) {
         if (cmd->type == KT_CMD_SPAWN || cmd->type == KT_CMD_EXEC)
             (void)kt_program_allocate(p, cmd->u.spawn.block, 0);
     }
-    p->cmds.count = 0;
+    p->cmds.count = p->cmds.timers = p->cmds.watches = 0;
 }
 
 static void perform(struct kt_program *p) {
     size_t i, posts = 0;
-    for (i = 0; i < p->cmds.count; i++) perform_one(p, &p->cmds.items[i], &posts);
+    for (i = 0; i < p->cmds.count; i++) {
+        struct kt_cmd *cmd = &p->cmds.items[i];
+        /* A stopped loop still owes every accepted spawn a result. */
+        if (p->running || cmd->type == KT_CMD_SPAWN) perform_one(p, cmd, &posts);
+    }
     commands_release(p);
 }
 
@@ -524,9 +592,8 @@ static bool poll_prepare(struct kt_program *p, size_t *count) {
     size_t i, at = 2;
     struct pollfd *fds;
     *count = 2 + p->watch_count + p->child_count;
-    fds = kt_program_grow(p, p->fds, &p->fd_capacity, *count, sizeof(*fds));
-    if (!fds) return false;
-    p->fds = fds;
+    if (!poll_room(p, *count)) return false;
+    fds = p->fds;
     memset(fds, 0, *count * sizeof(*fds));
     fds[0].fd = fds[1].fd = -1;
     for (i = 0; i < p->watch_count; i++, at++) { fds[at].fd = p->watches[i].fd; fds[at].events = p->watches[i].events; }
@@ -547,7 +614,8 @@ static bool collect(struct kt_program *p, int timeout) {
         return false;
     }
     signals_take(p, ready.signals);
-    while (p->backend->posted(p->context, &posted)) (void)kt_program_push(p, &posted, NULL);
+    while (p->running && p->backend->posted(p->context, &posted)) (void)kt_program_push(p, &posted, NULL);
+    if (!p->running) return false;
     timers_fire(p);
     watches_report(p, p->fds + 2);
     kt_children_service(p, p->fds + 2 + watches);
@@ -628,7 +696,7 @@ static void state_release(struct kt_program *p) {
     p->paste = kt_program_allocate(p, p->paste, 0);
     p->cells = kt_program_allocate(p, p->cells, 0);
     p->previous = kt_program_allocate(p, p->previous, 0);
-    p->queue_head = p->queue_count = p->queue_capacity = p->cmds.capacity = 0;
+    p->queue_head = p->queue_count = p->queue_capacity = p->completions = p->cmds.capacity = 0;
     p->timer_count = p->timer_capacity = p->watch_count = p->watch_capacity = 0;
     p->child_count = p->child_capacity = p->fd_capacity = p->cell_capacity = 0;
     p->paste_length = p->paste_capacity = p->input_at = p->input_length = 0;
@@ -655,7 +723,7 @@ bool kt_program_begin(struct kt_program *p) {
     p->out = open_memstream(&p->out_bytes, &p->out_size);
     if (!p->out) { kt_program_end(p); return false; }
     if (p->app->init) { p->app->init(p->model, &p->cmds); perform(p); }
-    resized(p, true);
+    if (p->running) resized(p, true);
     if (p->status < 0) { kt_program_end(p); return false; }
     return true;
 }

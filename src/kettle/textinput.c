@@ -98,12 +98,23 @@ static void keep_cursor_visible(struct kt_textinput *t) {
     const char *text = kt_textinput_value(t);
     int room = text_room(t);
     if (t->offset > t->cursor) t->offset = t->cursor;
-    if (room < 1) return;
-    while (t->offset < t->cursor && kt_ui_columns(text, t->offset, t->cursor) > room)
+    if (room < 0) return;
+    if (!room) { t->offset = t->cursor; return; }
+    /* For a long paste or End, skip the off-screen prefix in one pass.
+     * A wide cell on the boundary may still need one more step. */
+    if (t->cursor - t->offset > (size_t)room * 2) {
+        int width = kt_ui_columns(text, t->offset, t->cursor);
+        if (width > room) t->offset += kt_text_fit(text + t->offset, t->cursor - t->offset, width - room, NULL);
+    }
+    while (t->offset < t->cursor &&
+           kt_text_fit(text + t->offset, t->cursor - t->offset, room, NULL) < t->cursor - t->offset)
         t->offset = kt_ui_after(text, t->length, t->offset);
     /* After a deletion the text left of the window comes back into the room. */
-    while (t->offset && kt_ui_columns(text, kt_ui_before(text, t->offset), t->length) <= room)
-        t->offset = kt_ui_before(text, t->offset);
+    while (t->offset) {
+        size_t before = kt_ui_before(text, t->offset), length = t->length - before;
+        if (kt_text_fit(text + before, length, room, NULL) < length) break;
+        t->offset = before;
+    }
 }
 
 static enum kt_textinput_result changed(struct kt_textinput *t) {
@@ -135,18 +146,21 @@ static bool insert_scalar(struct kt_textinput *t, uint32_t cp) {
 
 /* Typed or pasted text, one scalar at a time: breaks and tabs become
  * spaces, other controls are left out, invalid bytes become '?'. */
+static bool insert_bytes(struct kt_textinput *t, const char *bytes, size_t length) {
+    char *text = text_of(t);
+    size_t used = t->limit ? scalars(text, t->length) : 0, added;
+    if (t->limit && used >= t->limit) return false;
+    added = kt_ui_insert(text, t->length, capacity_of(t), t->cursor, bytes, length,
+                         t->limit ? t->limit - used : SIZE_MAX, false);
+    t->cursor += added;
+    t->length += added;
+    return added != 0;
+}
+
 bool kt_textinput_insert(struct kt_textinput *t, const char *bytes, size_t length) {
-    size_t at = 0;
-    bool any = false;
-    while (at < length) {
-        uint32_t cp;
-        at += kt_next_scalar(bytes + at, length - at, &cp);
-        if (cp == '\n' || cp == '\r' || cp == '\t') cp = ' ';
-        if (cp < 0x20 || (cp >= 0x7f && cp < 0xa0)) continue;
-        if (!insert_scalar(t, cp)) break;
-        any = true;
-    }
-    return any;
+    if (!insert_bytes(t, bytes, length)) return false;
+    (void)changed(t);
+    return true;
 }
 
 static void erase(struct kt_textinput *t, size_t from, size_t to) {
@@ -159,9 +173,9 @@ static void erase(struct kt_textinput *t, size_t from, size_t to) {
 }
 
 void kt_textinput_set(struct kt_textinput *t, const char *value) {
-    text_of(t)[0] = '\0';
+    if (!value) value = "";
     t->length = t->cursor = t->offset = 0;
-    if (value) (void)kt_textinput_insert(t, value, strlen(value));
+    (void)insert_bytes(t, value, strlen(value));
     (void)changed(t);
 }
 
@@ -236,7 +250,7 @@ enum kt_textinput_result kt_textinput_update(struct kt_textinput *t, const struc
     (void)cmds;
     if (!t->focused) return KT_TEXTINPUT_IGNORED;
     if (msg->type == KT_MSG_PASTE)
-        return kt_textinput_insert(t, msg->u.paste.bytes, msg->u.paste.length) ? changed(t) : KT_TEXTINPUT_HANDLED;
+        return kt_textinput_insert(t, msg->u.paste.bytes, msg->u.paste.length) ? KT_TEXTINPUT_CHANGED : KT_TEXTINPUT_HANDLED;
     if (kt_ui_click(msg, t->area, &x, &y)) return click(t, x);
     action = kt_ui_action(t->keys, KT_TEXTINPUT_ACTIONS, &t->chord, kt_textinput_scope(t), msg, &consumed);
     if (action >= 0) return perform(t, action);
@@ -277,21 +291,13 @@ void kt_textinput_place(struct kt_textinput *t, struct kt_rect area) {
 }
 
 bool kt_textinput_cursor(const struct kt_textinput *t, int *x, int *y) {
-    if (!t->focused) return false;
+    if (!t->focused || t->area.height < 1 || text_room(t) < 0) return false;
     *x = t->area.x + prompt_width(t) + kt_ui_columns(kt_textinput_value(t), t->offset, t->cursor);
     *y = t->area.y;
     return true;
 }
 
 /* ---- view --------------------------------------------------------------- */
-
-/* Up to `room` columns of the text from `from`, as a terminated copy. */
-static void visible(const char *text, size_t length, size_t from, int room, char *out, size_t capacity) {
-    size_t bytes = room > 0 ? kt_text_fit(text + from, length - from, room, NULL) : 0;
-    if (bytes >= capacity) bytes = capacity - 1;
-    memcpy(out, text + from, bytes);
-    out[bytes] = '\0';
-}
 
 static void draw_suggestion(const struct kt_textinput *t, struct kt_canvas *canvas, struct kt_rect area, int x) {
     const char *offer = kt_textinput_suggestion(t);
@@ -302,7 +308,8 @@ static void draw_suggestion(const struct kt_textinput *t, struct kt_canvas *canv
 
 void kt_textinput_view(const struct kt_textinput *t, struct kt_canvas *canvas, struct kt_rect area) {
     const char *text = kt_textinput_value(t);
-    char shown[1024];
+    struct kt_span shown = {text + t->offset, t->style.text};
+    size_t bytes;
     int prompt = prompt_width(t), x = area.x + prompt, cursor;
     struct kt_rect row = {area.x, area.y, area.width, 1};
     if (area.width < 1 || area.height < 1) return;
@@ -311,8 +318,8 @@ void kt_textinput_view(const struct kt_textinput *t, struct kt_canvas *canvas, s
                                          t->focused ? t->style.prompt_focused : t->style.prompt);
     row = (struct kt_rect){x, area.y, area.width - prompt, 1};
     if (!t->length && t->placeholder) (void)kt_text_aligned(canvas, row, t->placeholder, KT_ALIGN_LEFT, t->style.placeholder);
-    visible(text, t->length, t->offset, area.width - prompt, shown, sizeof(shown));
-    (void)kt_text_aligned(canvas, row, shown, KT_ALIGN_LEFT, t->style.text);
+    bytes = kt_text_fit(shown.text, t->length - t->offset, row.width, NULL);
+    (void)kt_spans_bytes(canvas, row, &shown, &bytes, 1);
     cursor = x + kt_ui_columns(text, t->offset, t->cursor);
     draw_suggestion(t, canvas, area, cursor);
     if (t->focused && cursor < area.x + area.width)

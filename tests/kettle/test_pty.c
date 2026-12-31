@@ -69,7 +69,17 @@ static void shell_test(void) {
     kt_until(&s, "History: 512 / 512 rows", 3);
     kt_send(&s, "\002[k");
     kt_until(&s, "offset 1", 3);
-    kt_send(&s, "\002]");
+    kt_until(&s, "Scrollback | ^B ] live", 3);
+    kt_send(&s, "\033[200~KEY_PASTE\033[201~\002]");
+    kt_until_gone(&s, "Scrollback", 3);
+    kt_send(&s, "\033[<64;70;10M");
+    kt_until(&s, "Scrollback", 3);
+    kt_send(&s, "\033[200~WHEEL_PASTE\033[201~\002]");
+    kt_until_gone(&s, "Scrollback", 3);
+    /* A live paste completes a line. Neither previous paste may prefix it. */
+    kt_send(&s, "\033[200~printf 'BACK_%s\\n' LIVE\033[201~\r");
+    kt_until(&s, "BACK_LIVE", 3);
+    CHECK(!kt_contains(&s, "KEY_PASTE") && !kt_contains(&s, "WHEEL_PASTE"), "scrollback isolates pastes");
     kt_send(
         &s,
         "i=0; while [ $i -lt 12 ]; do printf 'STREAM_%02d\\n' $i; i=$((i+1)); sleep 0.1; done\r");

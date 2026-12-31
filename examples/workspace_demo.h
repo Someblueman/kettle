@@ -24,6 +24,15 @@ struct demo {
     struct termios settings;    /* what the shell's terminal starts with */
     int spawn_error;
 };
+/* Both keyboard scrollback and the mouse wheel can move off the live screen. */
+static inline bool demo_scrolling(const struct demo *d) {
+    return d->model && (d->scrolling || d->workspace.panes[3].scroll != 0);
+}
+
+static inline bool demo_live(const struct demo *d) {
+    return d->model && d->workspace.focus == 3 && !demo_scrolling(d);
+}
+
 /* Bold text in a colour the stock vocabulary has no name for. */
 enum { DEMO_TOKEN_STRONG = KT_TOKEN_USER };
 #define DEMO_STRONG KT_STYLE(KT_TOKEN(DEMO_TOKEN_STRONG), KT_COLOR_SURFACE, KT_BOLD)

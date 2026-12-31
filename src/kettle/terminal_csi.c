@@ -112,7 +112,7 @@ void kt_term_csi(struct kt_terminal_model *t, unsigned char final) {
     case 'T': kt_term_scroll(t, s->top, s->bottom, -n); break;
     case 'r':
         y = argument(t, 1, s->canvas.height) - 1;
-        if (n - 1 < y && y < s->canvas.height) { s->top = n - 1; s->bottom = y; s->x = 0; s->y = t->origin ? s->top : 0; }
+        if (n - 1 < y && y < s->canvas.height) { s->top = n - 1; s->bottom = y; s->x = 0; s->y = t->origin ? s->top : 0; return; }
         break;
     case 's': kt_term_save(t); break;
     case 'u': kt_term_restore(t); break;

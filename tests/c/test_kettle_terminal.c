@@ -73,6 +73,17 @@ int main(void) {
     size_t split, i;
     const char *stream = "\033[2J\033[2;3Hcaf\xc3\xa9\xe7\x95\x8c\033[31m!\033[0m\r\nnext\033(0lqk\033(B\033)0\016x\017\033[?1049hALT\033[?1049l\033[6n";
     assert(kt_term_init(&t, primary, alternate, 20, 8, history, 4, 10, 4));
+    feed("\033[1;2r\033[?6h\033[3;4r");
+    assert(t.primary.y == 2);
+    kt_term_reset(&t);
+    feed("123456789❤️");
+    assert(primary[9].glyph == 0x2764 && primary[9].width == 1 && !primary[9].combining_count);
+    assert(t.primary.wrap_pending);
+    feed("X"); assert(at(0, 1) == 'X');
+    kt_term_reset(&t);
+    feed("👨‍👩‍👧‍👦 OK");
+    assert(at(3,0) == 'O' && at(4,0) == 'K');
+    kt_term_reset(&t);
     graphics();
     clusters();
     insertion();
@@ -93,6 +104,22 @@ int main(void) {
         assert(kt_init(&c, visible, 40, 10, 4, true));
         kt_term_draw(&t, &c, 4, false); assert(visible[0].glyph == 't');
         kt_term_draw(&t, &c, 0, false); assert(visible[0].glyph == 's');
+    }
+    kt_term_reset(&t);
+    /* A wide history row may extend past the current terminal even when
+     * the destination has space for the whole character. */
+    feed("abc茶\r\n2\r\n3\r\n4\r\n5");
+    assert(t.history_count == 1);
+    {
+        struct kt_cell cells[10];
+        struct kt_canvas out;
+        assert(kt_init(&out, cells, 10, 10, 1, true));
+        assert(kt_term_resize(&t, 4, 4));
+        kt_term_draw(&t, &out, 1, false);
+        assert(cells[2].glyph == 'c' && cells[3].glyph == ' ' && cells[3].width == 1);
+        assert(kt_term_resize(&t, 10, 4));
+        kt_term_draw(&t, &out, 1, false);
+        assert(cells[3].width == 2 && cells[4].width == 0);
     }
     kt_term_reset(&t);
     feed("top\033[2;4r\033[4;1HZ\n");

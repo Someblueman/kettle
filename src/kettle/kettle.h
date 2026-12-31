@@ -19,13 +19,20 @@ struct kt_cell {
     unsigned attributes;
     unsigned char width, combining_count;
 };
-struct kt_canvas { struct kt_cell *cells; int width, height, stride; bool unicode; };
+struct kt_canvas {
+    struct kt_cell *cells;
+    int width, height, stride;
+    bool unicode;
+    bool has_left, has_right;  /* parent cells adjacent to a borrowed view */
+};
 struct kt_rect { int x, y, width, height; };
 
 /* Rejects invalid dimensions, overflow, and insufficient caller storage. */
 bool kt_init(struct kt_canvas *out, struct kt_cell *cells, size_t capacity,
              int width, int height, bool unicode);
-/* A borrowed clipped surface shares its parent's storage and lifetime. */
+/* A borrowed clipped surface shares its parent's storage and lifetime.
+ * Overwriting half of a wide glyph blanks its other half, even just outside
+ * a view. Reading a row shows a glyph cut by the view's edge as a space. */
 bool kt_canvas_view(struct kt_canvas *out, const struct kt_canvas *parent, struct kt_rect area);
 void kt_clear(struct kt_canvas *canvas, struct kt_style style);
 bool kt_cell_equal(const struct kt_cell *a, const struct kt_cell *b);
@@ -144,7 +151,8 @@ bool kt_write_row(const struct kt_canvas *canvas, int row, FILE *output, const s
  * Output uses ANSI cursor addressing. Leave the outer terminal's last column
  * unused or disable automatic wrapping in the platform adapter. Invalidate after
  * any external writer, screen switch, or terminal recovery. No-op frames emit
- * nothing; successful calls flush output before accepting the frame.
+ * nothing. Changed runs may include short gaps. Successful calls flush
+ * output before accepting the frame.
  * A full repaint (first frame, new size, another theme or profile, after
  * invalidation) erases the display with ESC[2J and then writes every cell.
  * Setting `overwrite` after init skips the erase: every cell is still

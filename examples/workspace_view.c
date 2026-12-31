@@ -17,6 +17,16 @@ const struct kt_theme demo_theme = {"demo", {
     [DEMO_TOKEN_STRONG] = {KT_INDEX(183), 0, 0, 0, 0}
 }};
 
+static const char *footer(const struct demo *d, int width) {
+    if (demo_scrolling(d))
+        return width < 40 ? "Scrollback | ^B ] live" : "Scrollback | ^B ] live | ^B q quit";
+    if (d->notice[0]) return d->notice;
+    if (!d->model)
+        return width < 60 ? "Tab focus j/k scroll drag q quit" : "Tab focus | j/k scroll | drag split | q quit";
+    if (d->prefix) return "Prefix: Tab focus / q quit / [ scroll / ] live";
+    return width < 60 ? "^B Tab focus ^B q quit ^B [ scroll" : "^B Tab focus | ^B q quit | ^B [ scroll | drag split";
+}
+
 void demo_draw(struct kt_canvas *c, const struct demo *d) {
     const struct kt_workspace *w = &d->workspace;
     int i, row;
@@ -49,7 +59,7 @@ void demo_draw(struct kt_canvas *c, const struct demo *d) {
         if (i == 3 && d->model) {
             struct kt_canvas content;
             if (kt_canvas_view(&content, &view, (struct kt_rect){1,2,view.width-2,view.height-3}))
-                kt_term_draw(d->model, &content, p->scroll, w->focus == 3 && !d->scrolling);
+                kt_term_draw(d->model, &content, p->scroll, demo_live(d));
             continue;
         }
         for (row = 2; row < view.height - 1; row++) {
@@ -69,6 +79,5 @@ void demo_draw(struct kt_canvas *c, const struct demo *d) {
             kt_text(&view, (struct kt_rect){1,row,view.width-2,1}, text, index % 3 ? KT_BASE : DEMO_STRONG);
         }
     }
-    kt_text(c, (struct kt_rect){0,c->height-1,c->width,1}, d->notice[0] ? d->notice : c->width < 60 ? (d->model ? "^B Tab focus ^B q quit ^B [ scroll" : "Tab focus j/k scroll drag q quit") : d->model ? (d->prefix ? "Prefix: Tab focus / q quit / [ scroll / ] live" : "^B Tab focus | ^B q quit | ^B [ scroll | drag split") : "Tab focus | j/k scroll | drag split | q quit", KT_BORDER);
+    kt_text(c, (struct kt_rect){0, c->height - 1, c->width, 1}, footer(d, c->width), KT_BORDER);
 }
-

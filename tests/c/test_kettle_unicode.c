@@ -10,6 +10,10 @@ static void clusters(void) {
     kt_text(&c, (struct kt_rect){0,0,8,1}, "\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x92\xbb\xe2\x80\x8b\xe2\x9d\xa4\xef\xb8\x8fZ", KT_BASE);
     assert(cells[0].glyph == 0x1f468 && cells[0].combining_count == 2 && cells[1].width == 0);
     assert(cells[2].glyph == 0x2764 && cells[2].width == 2 && cells[3].width == 0 && cells[4].glyph == 'Z');
+    kt_text(&c, (struct kt_rect){0,1,8,1}, "👨‍👩‍👧‍👦 OK", KT_BASE);
+    assert(kt_text_width("👨‍👩‍👧‍👦 OK") == 5 && cells[11].glyph == 'O' && cells[12].glyph == 'K');
+    kt_text(&c, (struct kt_rect){0,2,1,1}, "❤️", KT_BASE);
+    assert(cells[16].width == 1 && !cells[16].combining_count);
     assert(kt_cell_join(NULL, 0x301) == KT_JOIN_DROP && kt_cell_join(NULL, 27) == KT_JOIN_NONE);
     assert(kt_cell_join(&cells[0], 0x202e) == KT_JOIN_DROP);
 }
@@ -71,6 +75,36 @@ static void clipped_view(struct kt_canvas *c, struct kt_cell *cells) {
     assert(cells[10].glyph == ' ' && cells[18].glyph == ' ' && cells[7].glyph == 'e');
 }
 
+/* A view can begin on a continuation or end on a wide base. Repair the
+ * pair on writes, even if a nested view was created before the parent drew. */
+static void split_glyphs(void) {
+    struct kt_cell cells[8];
+    struct kt_canvas c, outer, inner;
+    struct kt_rect row = {0,0,8,1};
+    FILE *out = tmpfile();
+    char text[32] = {0};
+    assert(out && kt_init(&c, cells, 8, 8, 1, true));
+    assert(kt_canvas_view(&outer, &c, (struct kt_rect){2,0,4,1}));
+    assert(kt_canvas_view(&inner, &outer, (struct kt_rect){0,0,4,1}));
+    kt_text(&c, row, "L茶ab茶R", KT_BASE);
+    assert(kt_write_row(&inner, 0, out, NULL));
+    rewind(out);
+    assert(fread(text, 1, sizeof(text), out) == 4 && !strcmp(text, " ab "));
+    assert(cells[1].width == 2 && cells[6].width == 0);
+    kt_clear(&inner, KT_SELECTED);
+    assert(cells[1].width == 1 && cells[1].glyph == ' ' && cells[6].width == 1);
+    assert(cells[0].glyph == 'L' && cells[7].glyph == 'R');
+    kt_text(&c, row, "L茶ab茶R", KT_BASE);
+    kt_put(&inner, 0, 0, 'X', KT_BASE);
+    kt_fill(&inner, (struct kt_rect){3,0,1,1}, KT_BASE);
+    assert(cells[1].glyph == ' ' && cells[2].glyph == 'X' && cells[6].width == 1);
+    kt_text(&c, row, "L茶ab茶R", KT_BASE);
+    kt_text(&inner, (struct kt_rect){0,0,4,1}, "茶茶", KT_BASE);
+    assert(cells[1].width == 1 && cells[2].width == 2 && !cells[3].width);
+    assert(cells[4].width == 2 && !cells[5].width && cells[6].width == 1);
+    fclose(out);
+}
+
 int main(void) {
     struct kt_cell cells[24];
     struct kt_canvas c;
@@ -83,6 +117,7 @@ int main(void) {
     assert(cells[7].glyph == 'e' && cells[7].combining[0] == 0x301);
     overwrite_damage(&c, cells, out);
     clipped_view(&c, cells);
+    split_glyphs();
     clusters();
     ascii();
     fclose(out);

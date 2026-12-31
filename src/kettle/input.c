@@ -161,7 +161,7 @@ static void name_key(struct kt_event *out) {
 /* A complete CSI or SS3 sequence: paste brackets, mouse reports and keys. */
 static bool sequence(struct kt_input *in, struct kt_event *out) {
     event(in, out, KT_KEY_SEQUENCE, 0);
-    if (!strcmp(out->bytes, "\033[200~")) { in->paste = true; out->type = KT_PASTE_BEGIN; }
+    if (!in->paste && !strcmp(out->bytes, "\033[200~")) { in->paste = true; out->type = KT_PASTE_BEGIN; }
     else if (!strcmp(out->bytes, "\033[201~")) { in->paste = false; out->type = KT_PASTE_END; }
     else if (in->paste) return true;
     else if (out->bytes[2] == '<') return mouse(out);
@@ -188,6 +188,7 @@ static bool pending(struct kt_input *in, struct kt_event *out) {
     if (in->length == 1) return event(in, out, KT_KEY_ESCAPE, 0);
     if ((unsigned char)in->bytes[1] >= 0x80) return event(in, out, '?', KT_MOD_ALT);
     if (in->length == 2) return event(in, out, (unsigned char)in->bytes[1], KT_MOD_ALT);
+    if (in->paste) return event(in, out, KT_KEY_SEQUENCE, 0);
     in->length = 0;
     return false;
 }
@@ -205,6 +206,9 @@ bool kt_input_feed(struct kt_input *in, unsigned char byte, struct kt_event *out
     }
     in->bytes[in->length++] = (char)byte;
     in->bytes[in->length] = '\0';
+    /* A long escape sequence in pasted text is data, never discard it. */
+    if (in->paste && in->length == sizeof(in->bytes) - 1)
+        return event(in, out, KT_KEY_SEQUENCE, 0);
     if (in->bytes[0] != '\033') return text_key(in, out, 0, 0);
     if (in->length == 1) return false;
     return escape(in, byte, out);

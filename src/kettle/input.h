@@ -36,8 +36,9 @@ struct kt_event {
  * lone Escape, an Escape followed only by '[' or 'O' as that key with Alt, and
  * drops any longer unfinished sequence. An Escape byte always starts a new
  * sequence, ending an unfinished one the same way. Invalid/overlong CSI is
- * drained. Paste content has a distinct event type, whatever bytes it holds,
- * and cannot become workspace commands. */
+ * drained outside a paste. Within a paste only the closing bracket is special.
+ * All other bytes, even another opening bracket or an unfinished sequence,
+ * arrive as KT_PASTE events and cannot become workspace commands. */
 struct kt_input { char bytes[64]; size_t length; bool discard, paste; unsigned legacy_remaining; };
 void kt_input_init(struct kt_input *input);
 bool kt_input_feed(struct kt_input *input, unsigned char byte, struct kt_event *event);
