@@ -536,6 +536,26 @@ case ignored, scored for adjacency, word starts and a short span, with the
 matched positions for highlighting. `kt_fuzzy_rank` orders matches without
 allocating.
 
+**Upgraded components and charts.**
+- **Charts (`kettle.h`)**: `kt_sparkline` renders a one-row Unicode eighth-block sparkline (with auto-scaling, gap handling, and ASCII fallback); `kt_plot_series` renders connected multi-series Braille plots with optional legend, Y-axis labels/units, and horizontal midline grid.
+- **Viewport search**: set `viewport.searchable = true` for `/` search, `n`/`N` cycling with wrap, `Esc` clear, match highlights, and programmatic `kt_viewport_set_search` / `kt_viewport_search_next`.
+- **List multi-select**: attach caller storage with `kt_list_mark_storage` for Space-toggled checkboxes preserved across filtering.
+- **Table upgrades**: up to 32 columns (`KT_TABLE_COLUMNS`), multi-column fuzzy filter (`kt_table_filter_storage`), horizontal scrolling (`horizontal_scroll`), multi-select (`kt_table_mark_storage`), and custom cell rendering (`draw_cell`).
+- **Form and textinput upgrades**: `kt_textinput.mask` for masked entry; `KT_FIELD_PASSWORD`, `KT_FIELD_NUMBER`, `KT_FIELD_SLIDER`, `KT_FIELD_MULTI`, and vertical scrolling in `kt_form`.
+
+**Additional views (`components.h`).**
+- **Tree view (`kt_treeview`)**: wraps `kt_tree` with Unicode/ASCII guides and chevrons, fuzzy filtering that keeps ancestor chains visible (surfacing matches inside collapsed subtrees), status line, scrollbar, and keyboard/mouse navigation.
+- **Diff viewer (`kt_diff`)**: zero-allocation `kt_diff_parse` plus unified and side-by-side split views, optional `kt_code_line` syntax highlighting, line numbers, hunk jumping (`]`/`n`, `[`/`p`), horizontal scrolling, and `v` mode toggle.
+- **Hex viewer (`kt_hexview`)**: binary hex + ASCII viewer with auto bytes-per-row, zero-byte dimming, cursor navigation, `/` ASCII and `hex:`/`0x` search (`n`/`N`), `g`/`:` hex goto prompt, `e` endianness toggle, mouse selection, and an inline integer inspector.
+- **Status bar (`kt_statusbar_view`)**: single-row `LEFT`, `CENTER`, and `RIGHT` segments with padding, separators, `KT_KEEP` background inheritance, and narrow-width clipping.
+- **Key-value inspector (`kt_kv_view`)**: scrollable key-value layout with auto key width, section headers via `kt_rule_styled`, wrapped values via `kt_paragraph`, and `canvas == NULL` measurement.
+
+**Runtime protocols and packaging.**
+- **Inline mode**: set `options.inline_rows` to run inside normal scrollback without entering the alternate screen.
+- **Keyboard & attributes**: optional Kitty keyboard protocol (`options.kitty_keyboard`, `CSI u`), xterm `modifyOtherKeys`, and `KT_STRIKETHROUGH` (including `~~strike~~` in Markdown).
+- **Clipboard**: `kt_cmd_clipboard(cmds, text, length)` emits OSC 52 (up to 64 KiB) on the next frame write.
+- **Build & verification**: `make shared`, `make amalgamate`, `make test-amalgamation`, `make test-cxx`, `make bench`, and `CMakeLists.txt` (`kettle::core`, `kettle::kettle`).
+
 ## Run the examples
 
 Use GNU make and a C99 compiler in the repository root. Run the interactive
@@ -551,6 +571,10 @@ build/kettle-components
 build/kettle-gallery
 build/kettle-workspace
 build/kettle-workspace --shell
+build/kettle-sysmon --demo
+build/kettle-logview --demo
+build/kettle-gitview --demo
+build/kettle-hexview --demo
 ```
 
 | Example | How to leave |
@@ -558,6 +582,7 @@ build/kettle-workspace --shell
 | `kettle-brew` | Close a dialog with Esc, then press q. At small sizes q always quits. |
 | `kettle-counter` and `kettle-themes` | Press q. |
 | `kettle-components` and `kettle-gallery` | Leave text entry or dialogs with Esc, then press q. |
+| `kettle-sysmon`, `kettle-logview`, `kettle-gitview`, `kettle-hexview` | Leave prompts/dialogs with Esc, then press q. |
 | `kettle-workspace` | Press q. |
 | `kettle-workspace --shell` or `--command` | Press Ctrl-B, release it, then press q. |
 | `kettle-example` and `kettle-components --print` | Print and exit on their own. |
@@ -565,6 +590,13 @@ build/kettle-workspace --shell
 The tea timer fits 74×24 and shows the full animation at 100×30. Choose
 a tea with the arrows and press Enter. `--fast` makes one second count
 as twenty while steeping. The timer catches up after a stalled frame.
+
+`kettle-example` prints one static frame with the portable core alone.
+`kettle-counter`, `kettle-themes`, `kettle-components`, `kettle-gallery`, `kettle-workspace`,
+`kettle-sysmon`, `kettle-logview`, `kettle-gitview`, and `kettle-hexview` are runtime applications;
+`kettle-components --print` writes its first screen once per built-in theme without the runtime.
+Without `--demo`, `sysmon` reads live `/proc` telemetry on Linux, `logview` and `hexview` accept a
+file path argument, and `gitview` runs `git log`/`git show` in the current repository.
 
 The workspace without a shell uses explicitly synthetic content. Tab changes pane
 focus; `j/k` and arrows navigate/scroll; `h/l` collapse/expand the tree; the mouse
