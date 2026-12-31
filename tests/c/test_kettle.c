@@ -101,7 +101,65 @@ int main(void) {
     assert(fread(text, 1, 80, out) == 80);
     assert(text[0] == '+' && text[2] == ' ' && text[3] == 'A' && text[8] == ' ' && text[9] == '-' && text[79] == '+');
     fclose(out);
+
+    /* Sparkline: explicit range, auto-scale, gaps, truncation, ASCII. */
+    {
+        static const double sp[] = {0, 25, 50, 75, 100};
+        static const bool sp_ok[] = {true, false, true, true, true};
+        assert(kt_init(&canvas, storage + 1, 80 * 24, 80, 24, true));
+        kt_clear(&canvas, KT_BASE);
+        kt_sparkline(&canvas, (struct kt_rect){0, 0, 5, 1}, sp, sp_ok, 5, 0, 100, KT_BASE);
+        assert(canvas.cells[0].glyph == 0x2581U);
+        assert(canvas.cells[1].glyph == ' ');
+        assert(canvas.cells[4].glyph == 0x2588U);
+        /* Truncation to newest 3 samples. */
+        kt_clear(&canvas, KT_BASE);
+        kt_sparkline(&canvas, (struct kt_rect){0, 0, 3, 1}, sp, NULL, 5, 0, 0, KT_BASE);
+        assert(canvas.cells[0].glyph == 0x2581U && canvas.cells[2].glyph == 0x2588U);
+        /* ASCII fallback. */
+        assert(kt_init(&canvas, storage + 1, 80 * 24, 80, 24, false));
+        kt_clear(&canvas, KT_BASE);
+        kt_sparkline(&canvas, (struct kt_rect){0, 0, 5, 1}, sp, NULL, 5, 0, 100, KT_BASE);
+        assert(canvas.cells[0].glyph == '.' && canvas.cells[4].glyph == '#');
+    }
+
+    /* Multi-series connected Braille plot with [-10, 10], axis labels, grid, legend. */
+    {
+        static const double s1[] = {-10, 0, 10, 0, -10};
+        static const double s2[] = {10, 5, 0, -5, 10};
+        static const bool s1_ok[] = {true, true, true, false, true};
+        struct kt_series series[2];
+        struct kt_plot_axis axis;
+        bool any_braille = false, any_pipe = false, any_grid = false, any_legend = false;
+        int x, y;
+        memset(&axis, 0, sizeof(axis));
+        axis.minimum = -10; axis.maximum = 10;
+        axis.y_labels = true; axis.grid = true; axis.legend = true; axis.unit = "C";
+        series[0] = (struct kt_series){"cpu", s1, s1_ok, 5, KT_INK(KT_COLOR_ACCENT, 0)};
+        series[1] = (struct kt_series){"mem", s2, NULL, 5, KT_INK(KT_COLOR_INFO, 0)};
+        assert(kt_init(&canvas, storage + 1, 80 * 24, 80, 24, true));
+        kt_clear(&canvas, KT_BASE);
+        kt_plot_series(&canvas, (struct kt_rect){0, 0, 30, 8}, series, 2, &axis);
+        for (y = 0; y < 8; y++) for (x = 0; x < 30; x++) {
+            uint32_t g = canvas.cells[y * 80 + x].glyph;
+            if (g >= 0x2801U && g <= 0x28ffU) any_braille = true;
+            if (g == 0x2502U) any_pipe = true;
+            if (g == 0x2504U) any_grid = true;
+            if (y == 0 && g == 0x25cfU) any_legend = true;
+        }
+        assert(any_braille && any_pipe && any_grid && any_legend);
+        /* Auto-scale ASCII mode. */
+        axis.minimum = 0; axis.maximum = 0;
+        assert(kt_init(&canvas, storage + 1, 80 * 24, 80, 24, false));
+        kt_clear(&canvas, KT_BASE);
+        kt_plot_series(&canvas, (struct kt_rect){0, 0, 30, 8}, series, 2, &axis);
+        any_braille = false;
+        for (y = 0; y < 8; y++) for (x = 0; x < 30; x++)
+            if (canvas.cells[y * 80 + x].glyph == '*') any_braille = true;
+        assert(any_braille);
+    }
+
     assert(storage[0].glyph == 12345 && storage[80 * 24 + 1].glyph == 54321);
-    puts("kettle: clipping, unsafe text, numeric bounds, missing samples, DAG layout and cycles passed");
+    puts("kettle: clipping, unsafe text, numeric bounds, missing samples, sparkline, multi-series plot, DAG layout and cycles passed");
     return 0;
 }

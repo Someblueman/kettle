@@ -190,6 +190,7 @@ struct kt_textinput {
     const char *prompt;           /* before the text; default U+2503 and a space */
     const char *placeholder;      /* drawn faintly while empty                  */
     bool focused;                 /* draws the cursor and the focused prompt    */
+    uint32_t mask;                /* 0: plaintext; non-zero: mask glyph         */
     kt_validate_fn validate;
     void *validate_context;
     bool valid;
@@ -305,16 +306,19 @@ typedef void (*kt_list_item_fn)(void *context, size_t index, struct kt_list_item
  * chooses it. */
 enum kt_list_action {
     KT_LIST_UP, KT_LIST_DOWN, KT_LIST_PAGE_UP, KT_LIST_PAGE_DOWN, KT_LIST_TOP, KT_LIST_BOTTOM,
-    KT_LIST_CHOOSE, KT_LIST_FILTER, KT_LIST_FILTER_ACCEPT, KT_LIST_FILTER_CLEAR, KT_LIST_ACTIONS
+    KT_LIST_CHOOSE, KT_LIST_FILTER, KT_LIST_FILTER_ACCEPT, KT_LIST_FILTER_CLEAR, KT_LIST_TOGGLE_MARK,
+    KT_LIST_ACTIONS
 };
 enum kt_list_result {
     KT_LIST_IGNORED, KT_LIST_HANDLED,
     KT_LIST_MOVED,     /* the selection moved to another item (or none)      */
-    KT_LIST_CHOSEN     /* Enter or a click on the selected item              */
+    KT_LIST_CHOSEN,    /* Enter or a click on the selected item              */
+    KT_LIST_MARKED     /* Space toggled the selected item's mark             */
 };
 /* Scope bits of the list's bindings; kt_list_scope says which are live:
- * browsing, filtering possible, typing a filter, a filter applied. */
-enum { KT_LIST_SCOPE_BROWSE = 1, KT_LIST_SCOPE_FILTERABLE = 2, KT_LIST_SCOPE_FILTERING = 4, KT_LIST_SCOPE_FILTERED = 8 };
+ * browsing, filtering possible, typing a filter, a filter applied, multi-select. */
+enum { KT_LIST_SCOPE_BROWSE = 1, KT_LIST_SCOPE_FILTERABLE = 2, KT_LIST_SCOPE_FILTERING = 4, KT_LIST_SCOPE_FILTERED = 8,
+       KT_LIST_SCOPE_MULTI = 16 };
 struct kt_list_style {
     struct kt_style title, title_selected, detail, header, header_rule, selection, bar, bar_unfocused,
         match, status, empty, scrollbar, thumb;
@@ -330,6 +334,8 @@ struct kt_list {
     const char *empty;         /* shown when there are no rows                   */
     struct kt_match *matches;  /* filter storage                                 */
     size_t match_capacity, match_count;
+    bool *marks;               /* optional multi-select marks indexed by item    */
+    size_t mark_capacity;
     bool filtering;            /* the filter input has the keys                  */
     struct kt_textinput filter;
     struct kt_rect area;
@@ -340,6 +346,12 @@ struct kt_list {
 void kt_list_init(struct kt_list *list, kt_list_item_fn item, void *context, size_t count);
 /* Enables filtering with room for `capacity` matches. */
 void kt_list_filter_storage(struct kt_list *list, struct kt_match *matches, size_t capacity);
+/* Enables multi-select marks with caller-owned storage indexed by item index. */
+void kt_list_mark_storage(struct kt_list *list, bool *marks, size_t capacity);
+bool kt_list_is_marked(const struct kt_list *list, size_t index);
+void kt_list_set_marked(struct kt_list *list, size_t index, bool marked);
+void kt_list_clear_marks(struct kt_list *list);
+size_t kt_list_marked_count(const struct kt_list *list);
 /* The data changed: `count` items now. The filter is applied again and the
  * selection stays on the same item index when it is still a row. */
 void kt_list_set_count(struct kt_list *list, size_t count);
@@ -368,7 +380,9 @@ struct kt_table_column { const char *title; struct kt_constraint width; enum kt_
  * text colour; attrs are added to it. The text is borrowed, as for lists. */
 struct kt_table_cell { const char *text; kt_color color; unsigned attrs; };
 typedef void (*kt_table_cell_fn)(void *context, size_t row, size_t column, struct kt_table_cell *cell);
-#define KT_TABLE_COLUMNS 16
+typedef bool (*kt_table_draw_fn)(void *context, struct kt_canvas *canvas, struct kt_rect area,
+                                 size_t row, size_t column, struct kt_style style);
+#define KT_TABLE_COLUMNS 32
 
 /* Rows of columns from the caller's data, with a header, the list's
  * selection and scrolling, cells cut with an ellipsis where they do not fit,
@@ -379,22 +393,39 @@ typedef void (*kt_table_cell_fn)(void *context, size_t row, size_t column, struc
  * data. Columns past KT_TABLE_COLUMNS are not shown. */
 enum kt_table_action {
     KT_TABLE_UP, KT_TABLE_DOWN, KT_TABLE_PAGE_UP, KT_TABLE_PAGE_DOWN, KT_TABLE_TOP, KT_TABLE_BOTTOM,
-    KT_TABLE_CHOOSE, KT_TABLE_SORT, KT_TABLE_REVERSE, KT_TABLE_ACTIONS
+    KT_TABLE_CHOOSE, KT_TABLE_SORT, KT_TABLE_REVERSE,
+    KT_TABLE_FILTER, KT_TABLE_FILTER_ACCEPT, KT_TABLE_FILTER_CLEAR,
+    KT_TABLE_LEFT, KT_TABLE_RIGHT, KT_TABLE_TOGGLE_MARK, KT_TABLE_ACTIONS
 };
-enum kt_table_result { KT_TABLE_IGNORED, KT_TABLE_HANDLED, KT_TABLE_MOVED, KT_TABLE_CHOSEN, KT_TABLE_SORTED };
-enum { KT_TABLE_SCOPE_BROWSE = 1, KT_TABLE_SCOPE_SORTABLE = 2 };
+enum kt_table_result {
+    KT_TABLE_IGNORED, KT_TABLE_HANDLED, KT_TABLE_MOVED, KT_TABLE_CHOSEN, KT_TABLE_SORTED, KT_TABLE_MARKED
+};
+enum {
+    KT_TABLE_SCOPE_BROWSE = 1, KT_TABLE_SCOPE_SORTABLE = 2,
+    KT_TABLE_SCOPE_FILTERABLE = 4, KT_TABLE_SCOPE_FILTERING = 8,
+    KT_TABLE_SCOPE_FILTERED = 16, KT_TABLE_SCOPE_HSCROLL = 32,
+    KT_TABLE_SCOPE_MULTI = 64
+};
 struct kt_table_style {
-    struct kt_style header, sort, cell, cell_selected, selection, bar, bar_unfocused, status, empty, scrollbar, thumb;
+    struct kt_style header, sort, cell, cell_selected, selection, bar, bar_unfocused, match, status, empty, scrollbar, thumb;
 };
 struct kt_table {
     const struct kt_table_column *columns;
     size_t column_count;
     kt_table_cell_fn cell;
+    kt_table_draw_fn draw_cell;
     void *context;
     size_t count, selected, top;     /* rows; selected is KT_NONE when empty  */
     size_t sort_column;              /* KT_NONE: unsorted                     */
     bool sort_descending, sortable;
     bool focused, header, status_line, scrollbar;
+    bool horizontal_scroll, ranked, filtering;
+    size_t first_column;
+    struct kt_match *matches;
+    size_t match_capacity, match_count;
+    struct kt_textinput filter;
+    bool *marks;
+    size_t mark_capacity;
     int gap;                         /* columns between columns; default 2    */
     const char *empty;
     struct kt_rect area;
@@ -404,6 +435,17 @@ struct kt_table {
 };
 void kt_table_init(struct kt_table *table, const struct kt_table_column *columns, size_t column_count,
                    kt_table_cell_fn cell, void *context, size_t count);
+void kt_table_filter_storage(struct kt_table *table, struct kt_match *matches, size_t capacity);
+void kt_table_set_filter(struct kt_table *table, const char *text);
+size_t kt_table_rows(const struct kt_table *table);
+size_t kt_table_row_item(const struct kt_table *table, size_t row);
+size_t kt_table_index(const struct kt_table *table);
+bool kt_table_select(struct kt_table *table, size_t index);
+void kt_table_mark_storage(struct kt_table *table, bool *marks, size_t capacity);
+bool kt_table_is_marked(const struct kt_table *table, size_t index);
+void kt_table_set_marked(struct kt_table *table, size_t index, bool marked);
+void kt_table_clear_marks(struct kt_table *table);
+size_t kt_table_marked_count(const struct kt_table *table);
 /* The data changed; the selection is kept in range. */
 void kt_table_set_count(struct kt_table *table, size_t count);
 enum kt_table_result kt_table_update(struct kt_table *table, const struct kt_msg *msg, struct kt_cmds *cmds);
@@ -435,11 +477,16 @@ typedef size_t (*kt_viewport_line_fn)(void *context, size_t index, struct kt_spa
 enum kt_viewport_action {
     KT_VIEWPORT_UP, KT_VIEWPORT_DOWN, KT_VIEWPORT_PAGE_UP, KT_VIEWPORT_PAGE_DOWN, KT_VIEWPORT_HALF_UP,
     KT_VIEWPORT_HALF_DOWN, KT_VIEWPORT_TOP, KT_VIEWPORT_BOTTOM, KT_VIEWPORT_LEFT, KT_VIEWPORT_RIGHT,
-    KT_VIEWPORT_ACTIONS
+    KT_VIEWPORT_SEARCH, KT_VIEWPORT_SEARCH_ACCEPT, KT_VIEWPORT_SEARCH_CLEAR,
+    KT_VIEWPORT_NEXT_MATCH, KT_VIEWPORT_PREV_MATCH, KT_VIEWPORT_ACTIONS
 };
 enum kt_viewport_result { KT_VIEWPORT_IGNORED, KT_VIEWPORT_HANDLED };
-enum { KT_VIEWPORT_SCOPE_SCROLL = 1, KT_VIEWPORT_SCOPE_SIDEWAYS = 2 };
-struct kt_viewport_style { struct kt_style scrollbar, thumb; };
+enum {
+    KT_VIEWPORT_SCOPE_SCROLL = 1, KT_VIEWPORT_SCOPE_SIDEWAYS = 2,
+    KT_VIEWPORT_SCOPE_SEARCHABLE = 4, KT_VIEWPORT_SCOPE_SEARCHING = 8,
+    KT_VIEWPORT_SCOPE_SEARCHED = 16
+};
+struct kt_viewport_style { struct kt_style scrollbar, thumb, match, match_current, status; };
 struct kt_viewport {
     kt_viewport_line_fn line;
     void *context;
@@ -450,6 +497,9 @@ struct kt_viewport {
     int left;                        /* columns scrolled off, when clipped    */
     bool wrap, follow, scrollbar;
     bool at_end;                     /* following the end now                 */
+    bool searchable, searching, search_case_sensitive;
+    size_t match_line, match_col, match_count, match_index;
+    struct kt_textinput search;
     struct kt_rect area;
     struct kt_viewport_style style;
     struct kt_binding keys[KT_VIEWPORT_ACTIONS];
@@ -460,6 +510,8 @@ void kt_viewport_init(struct kt_viewport *viewport, kt_viewport_line_fn line, vo
 void kt_viewport_set_canvas(struct kt_viewport *viewport, const struct kt_canvas *source);
 /* The text changed: `count` lines now. Following, the end stays in view. */
 void kt_viewport_set_count(struct kt_viewport *viewport, size_t count);
+void kt_viewport_set_search(struct kt_viewport *viewport, const char *query);
+bool kt_viewport_search_next(struct kt_viewport *viewport, bool forward);
 enum kt_viewport_result kt_viewport_update(struct kt_viewport *viewport, const struct kt_msg *msg, struct kt_cmds *cmds);
 void kt_viewport_view(const struct kt_viewport *viewport, struct kt_canvas *canvas, struct kt_rect area);
 void kt_viewport_place(struct kt_viewport *viewport, struct kt_rect area);
@@ -549,14 +601,20 @@ struct kt_keymap kt_confirm_keymap(struct kt_confirm *confirm);
  * paragraph wrapped above the fields (what the form is for, what submitting
  * does), counted by kt_form_height. */
 #define KT_FIELD_ERROR 96
-enum kt_field_kind { KT_FIELD_TEXT, KT_FIELD_CHOICE, KT_FIELD_TOGGLE };
+enum kt_field_kind {
+    KT_FIELD_TEXT, KT_FIELD_CHOICE, KT_FIELD_TOGGLE,
+    KT_FIELD_PASSWORD, KT_FIELD_NUMBER, KT_FIELD_SLIDER, KT_FIELD_MULTI
+};
 struct kt_field {
     enum kt_field_kind kind;
     const char *label, *hint;
-    struct kt_textinput *input;            /* TEXT: caller-owned, placed by the form  */
-    const char *const *options;            /* CHOICE: the options; TOGGLE: off, on    */
+    struct kt_textinput *input;            /* TEXT/PASSWORD: caller-owned             */
+    const char *const *options;            /* CHOICE/MULTI: options; TOGGLE: off, on  */
     size_t option_count, choice;
     bool on;                               /* TOGGLE                                  */
+    double value, min, max, step;          /* NUMBER, SLIDER                          */
+    int decimals;                          /* NUMBER, SLIDER: decimal places          */
+    uint64_t selected_mask;                /* MULTI: bit i = option i selected        */
     char error[KT_FIELD_ERROR];            /* set by validation or the application    */
 };
 enum kt_form_action { KT_FORM_NEXT, KT_FORM_PREVIOUS, KT_FORM_SUBMIT, KT_FORM_CANCEL, KT_FORM_LEFT, KT_FORM_RIGHT,
@@ -566,7 +624,7 @@ enum kt_form_result {
     KT_FORM_CHANGED,      /* a field's value changed                          */
     KT_FORM_SUBMITTED, KT_FORM_INVALID, KT_FORM_CANCELLED
 };
-enum { KT_FORM_SCOPE_FIELDS = 1, KT_FORM_SCOPE_CHOICE = 2, KT_FORM_SCOPE_TOGGLE = 4 };
+enum { KT_FORM_SCOPE_FIELDS = 1, KT_FORM_SCOPE_CHOICE = 2, KT_FORM_SCOPE_TOGGLE = 4, KT_FORM_SCOPE_NUMBER = 8 };
 struct kt_form;
 /* Cross-field validation: set fields' errors and return false to refuse. */
 typedef bool (*kt_form_validate_fn)(void *context, struct kt_form *form);
@@ -580,6 +638,7 @@ struct kt_form {
     const char *body;             /* NULL: no paragraph above the fields      */
     struct kt_field *fields;
     size_t count, focus;
+    int scroll;
     kt_form_validate_fn validate;
     void *validate_context;
     struct kt_rect area;

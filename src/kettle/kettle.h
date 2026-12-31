@@ -143,6 +143,34 @@ void kt_plot(struct kt_canvas *canvas, struct kt_rect area, const double *values
  * the style of the newest, the rightmost. */
 void kt_columns(struct kt_canvas *canvas, struct kt_rect area, const double *values, size_t count,
                 double maximum, struct kt_style style, struct kt_style last);
+/* One-row sparkline using Unicode eighth blocks (U+2581..U+2588) or ASCII.
+ * If maximum <= minimum (or either is non-finite), auto-scales to finite valid
+ * samples. Shows the newest samples when count exceeds area.width. Invalid or
+ * non-finite samples leave blank cells. */
+void kt_sparkline(struct kt_canvas *canvas, struct kt_rect area, const double *values,
+                  const bool *valid, size_t count, double minimum, double maximum,
+                  struct kt_style style);
+struct kt_series {
+    const char *label;
+    const double *values;
+    const bool *valid;
+    size_t count;
+    struct kt_style style;
+};
+struct kt_plot_axis {
+    double minimum, maximum; /* if maximum <= minimum, auto-scales to finite data */
+    bool y_labels;           /* draw min/mid/max labels on left edge */
+    bool grid;               /* draw faint horizontal midline */
+    bool legend;             /* draw series labels on top row */
+    const char *unit;        /* optional suffix for y labels */
+    struct kt_style axis_style;
+};
+/* Connected multi-series Braille plot with optional legend, Y-axis ticks, and
+ * midline grid. Multiple series OR their dots in shared Braille cells. Invalid
+ * or non-finite samples break the line segment instead of drawing zeros. */
+void kt_plot_series(struct kt_canvas *canvas, struct kt_rect area,
+                    const struct kt_series *series, size_t series_count,
+                    const struct kt_plot_axis *axis);
 /* Emits one row. With `paint` NULL the row is plain text: glyphs only, no
  * escape sequence. Otherwise each cell's style is resolved against the theme
  * and profile (kt_style_resolve) and SGR is written only where the rendition

@@ -1099,6 +1099,163 @@ static void perf_regressions(void) {
     }
 }
 
+static size_t search_line_cb(void *context, size_t index, struct kt_span *spans, size_t capacity) {
+    static const char *const lines[] = {
+        "alpha beta", "gamma Alpha", "delta epsilon", "alpha omega", "nothing here", "ALPHA final"
+    };
+    (void)context;
+    if (!capacity || index >= 6) return 0;
+    spans[0].text = lines[index];
+    spans[0].style = KT_INK(KT_COLOR_TEXT, 0);
+    return 1;
+}
+
+static void viewport_search(void) {
+    struct kt_viewport v;
+    struct kt_msg slash = key('/', 0), enter = key(KT_KEY_ENTER, 0), esc = key(KT_KEY_ESCAPE, 0);
+    struct kt_msg n = key('n', 0), N = key('N', 0);
+    const char *q = "alpha";
+    size_t i;
+    kt_viewport_init(&v, search_line_cb, NULL, 6);
+    kt_viewport_place(&v, (struct kt_rect){0, 0, 30, 4});
+    /* Opt-in: '/' is ignored until searchable is true. */
+    CHECK(kt_viewport_update(&v, &slash, NULL) == KT_VIEWPORT_IGNORED);
+    v.searchable = true;
+    CHECK(kt_viewport_update(&v, &slash, NULL) == KT_VIEWPORT_HANDLED && v.searching);
+    for (i = 0; q[i]; i++) {
+        struct kt_msg ch = key((uint32_t)q[i], 0);
+        CHECK(kt_viewport_update(&v, &ch, NULL) == KT_VIEWPORT_HANDLED);
+    }
+    CHECK(v.match_count == 4 && v.match_index == 0 && v.match_line == 0);
+    CHECK(kt_viewport_update(&v, &enter, NULL) == KT_VIEWPORT_HANDLED && !v.searching);
+    CHECK(kt_viewport_update(&v, &n, NULL) == KT_VIEWPORT_HANDLED && v.match_index == 1 && v.match_line == 1);
+    CHECK(kt_viewport_update(&v, &n, NULL) == KT_VIEWPORT_HANDLED && v.match_index == 2 && v.match_line == 3);
+    CHECK(kt_viewport_update(&v, &N, NULL) == KT_VIEWPORT_HANDLED && v.match_index == 1 && v.match_line == 1);
+    /* Case-sensitive finds only lowercase "alpha". */
+    v.search_case_sensitive = true;
+    kt_viewport_set_search(&v, "alpha");
+    CHECK(v.match_count == 2);
+    v.search_case_sensitive = false;
+    kt_viewport_top(&v);
+    kt_viewport_set_search(&v, "alpha");
+    CHECK(v.match_count == 4);
+    blank(32, 6, true);
+    kt_viewport_view(&v, &canvas, v.area);
+    CHECK(cell(0, 0)->background == KT_COLOR_ACCENT && (cell(0, 0)->attributes & KT_BOLD));
+    CHECK(strstr(row(3), "1/4") != NULL);
+    CHECK(kt_viewport_update(&v, &esc, NULL) == KT_VIEWPORT_HANDLED && v.search.length == 0 && v.match_count == 0);
+}
+
+static void list_multiselect(void) {
+    struct kt_list l;
+    struct kt_match matches[HEADS + 2];
+    bool marks[HEADS + 2];
+    struct kt_msg space = key(' ', 0), down = key('j', 0);
+    memset(marks, 0, sizeof(marks));
+    kt_list_init(&l, head_item, NULL, HEADS + 2);
+    kt_list_filter_storage(&l, matches, HEADS + 2);
+    kt_list_mark_storage(&l, marks, HEADS + 2);
+    l.status_line = true;
+    kt_list_place(&l, (struct kt_rect){0, 0, 40, 6});
+    CHECK(kt_list_update(&l, &space, NULL) == KT_LIST_MARKED);
+    CHECK(kt_list_is_marked(&l, kt_list_index(&l)) && kt_list_marked_count(&l) == 1);
+    CHECK(kt_list_update(&l, &down, NULL) == KT_LIST_MOVED);
+    CHECK(kt_list_update(&l, &space, NULL) == KT_LIST_MARKED && kt_list_marked_count(&l) == 2);
+    blank(42, 8, true);
+    kt_list_view(&l, &canvas, l.area);
+    CHECK(strstr(row(1), "[x]") != NULL && strstr(row(5), "2 selected") != NULL);
+    /* Marks persist across filtering by item index. */
+    kt_list_set_filter(&l, "run");
+    CHECK(kt_list_marked_count(&l) == 2);
+    kt_list_clear_marks(&l);
+    CHECK(kt_list_marked_count(&l) == 0);
+}
+
+static bool spark_draw_cell(void *context, struct kt_canvas *c, struct kt_rect area,
+                            size_t row, size_t column, struct kt_style style) {
+    static const double vals[] = {0, 50, 100, 25, 75};
+    (void)context; (void)row;
+    if (column != 2) return false;
+    kt_sparkline(c, area, vals, NULL, 5, 0, 100, style);
+    return true;
+}
+
+static void table_upgrades(void) {
+    struct kt_table t;
+    struct kt_match matches[HEADS];
+    bool marks[HEADS];
+    struct kt_msg slash = key('/', 0), enter = key(KT_KEY_ENTER, 0), esc = key(KT_KEY_ESCAPE, 0);
+    struct kt_msg space = key(' ', 0), right = key('l', 0), left = key('h', 0);
+    memset(marks, 0, sizeof(marks));
+    kt_table_init(&t, head_columns, 3, head_cell, NULL, HEADS);
+    t.horizontal_scroll = true;
+    t.status_line = true;
+    t.draw_cell = spark_draw_cell;
+    kt_table_filter_storage(&t, matches, HEADS);
+    kt_table_mark_storage(&t, marks, HEADS);
+    kt_table_place(&t, (struct kt_rect){0, 0, 44, 6});
+    /* Multi-select mark + custom cell draw. */
+    CHECK(kt_table_update(&t, &space, NULL) == KT_TABLE_MARKED && kt_table_is_marked(&t, 0));
+    blank(46, 8, true);
+    kt_table_view(&t, &canvas, t.area);
+    CHECK(strstr(row(1), "[x]") != NULL && strstr(row(5), "1 selected") != NULL);
+    /* Horizontal scroll shifts first_column. */
+    CHECK(kt_table_update(&t, &right, NULL) == KT_TABLE_HANDLED && t.first_column == 1);
+    CHECK(kt_table_update(&t, &left, NULL) == KT_TABLE_HANDLED && t.first_column == 0);
+    /* Fuzzy filter across columns. */
+    CHECK(kt_table_update(&t, &slash, NULL) == KT_TABLE_HANDLED && t.filtering);
+    {
+        const char *q = "stale";
+        size_t i;
+        for (i = 0; q[i]; i++) {
+            struct kt_msg ch = key((uint32_t)q[i], 0);
+            CHECK(kt_table_update(&t, &ch, NULL) == KT_TABLE_HANDLED || kt_table_index(&t) != 0);
+        }
+    }
+    CHECK(kt_table_rows(&t) == 1 && kt_table_row_item(&t, 0) == 1);
+    CHECK(kt_table_update(&t, &enter, NULL) == KT_TABLE_HANDLED && !t.filtering);
+    CHECK(kt_table_update(&t, &esc, NULL) == KT_TABLE_HANDLED && kt_table_rows(&t) == HEADS);
+}
+
+static void form_upgrades(void) {
+    static const char *const tags[] = {"a", "b", "c"};
+    struct kt_textinput pw;
+    struct kt_field ff[4];
+    struct kt_form f;
+    struct kt_msg tab = key(KT_KEY_TAB, 0), right = key(KT_KEY_RIGHT, 0), left = key(KT_KEY_LEFT, 0);
+    struct kt_msg space = key(' ', 0), plus = key('+', 0), minus = key('-', 0);
+    char pwbuf[64] = "";
+    memset(ff, 0, sizeof(ff));
+    kt_textinput_init(&pw, pwbuf, sizeof(pwbuf));
+    kt_textinput_set(&pw, "secret");
+    ff[0].kind = KT_FIELD_PASSWORD; ff[0].label = "Password"; ff[0].input = &pw;
+    ff[1].kind = KT_FIELD_NUMBER; ff[1].label = "Port"; ff[1].value = 80; ff[1].min = 1; ff[1].max = 82; ff[1].step = 1;
+    ff[2].kind = KT_FIELD_SLIDER; ff[2].label = "Volume"; ff[2].value = 50; ff[2].min = 0; ff[2].max = 100; ff[2].step = 10;
+    ff[3].kind = KT_FIELD_MULTI; ff[3].label = "Tags"; ff[3].options = tags; ff[3].option_count = 3;
+    kt_form_init(&f, "Settings", ff, 4);
+    /* Short area height forces vertical scrolling. */
+    kt_form_place(&f, (struct kt_rect){0, 0, 40, 10});
+    CHECK(pw.mask == 0x2022U);
+    blank(42, 12, true);
+    kt_form_view(&f, &canvas, f.area);
+    CHECK(!strstr(row(3), "secret"));
+    /* Number field step & clamp. */
+    CHECK(kt_form_update(&f, &tab, NULL) == KT_FORM_HANDLED && f.focus == 1);
+    CHECK(kt_form_update(&f, &plus, NULL) == KT_FORM_CHANGED && ff[1].value == 81);
+    CHECK(kt_form_update(&f, &right, NULL) == KT_FORM_CHANGED && ff[1].value == 82);
+    CHECK(kt_form_update(&f, &right, NULL) == KT_FORM_HANDLED && ff[1].value == 82);
+    CHECK(kt_form_update(&f, &minus, NULL) == KT_FORM_CHANGED && ff[1].value == 81);
+    /* Slider step + mouse click. */
+    CHECK(kt_form_update(&f, &tab, NULL) == KT_FORM_HANDLED && f.focus == 2);
+    CHECK(kt_form_update(&f, &left, NULL) == KT_FORM_CHANGED && ff[2].value == 40);
+    /* Multi-choice toggle + vertical scroll reveals last field. */
+    CHECK(kt_form_update(&f, &tab, NULL) == KT_FORM_HANDLED && f.focus == 3);
+    CHECK(f.scroll > 0);
+    CHECK(kt_form_update(&f, &space, NULL) == KT_FORM_CHANGED && (ff[3].selected_mask & 1U));
+    CHECK(kt_form_update(&f, &right, NULL) == KT_FORM_HANDLED && ff[3].choice == 1);
+    CHECK(kt_form_update(&f, &space, NULL) == KT_FORM_CHANGED && (ff[3].selected_mask & 3U) == 3U);
+}
+
 int main(void) {
     fuzzy();
     ranking();
@@ -1110,17 +1267,21 @@ int main(void) {
     list_view();
     list_filter();
     list_mouse();
+    list_multiselect();
     table_view();
     table_keys();
+    table_upgrades();
     viewport_wrap();
     viewport_follow();
     viewport_sideways();
     viewport_canvas();
+    viewport_search();
     confirm();
     confirm_scroll();
     form_view();
     form_keys();
     form_body();
+    form_upgrades();
     tabs();
     progress();
     palette();
@@ -1128,6 +1289,6 @@ int main(void) {
     modals();
     perf_regressions();
     puts("components: fuzzy match and rank, wrapping, chord hints, short and full help, scroll arithmetic, the "
-         "list, table, viewport, confirm, form, tabs, progress bar, palette and modal stack passed");
+         "list, table, viewport, search, multi-select, confirm, form, tabs, progress bar, palette and modal stack passed");
     return 0;
 }

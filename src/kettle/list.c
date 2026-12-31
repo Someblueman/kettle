@@ -28,6 +28,8 @@ static const struct kt_binding list_keys[KT_LIST_ACTIONS] = {
     KT_UI_ROW(KT_LIST_FILTER_CLEAR, "list.filter_clear", "clear filter",
               KT_LIST_SCOPE_FILTERING | KT_LIST_SCOPE_FILTERED, MOVE, 2, 1, KT_UI_CHORD(KT_KEY_ESCAPE, 0),
               KT_UI_NO_CHORD),
+    KT_UI_ROW(KT_LIST_TOGGLE_MARK, "list.mark", "mark", KT_LIST_SCOPE_MULTI, MOVE, 0, 1, KT_UI_CHORD(' ', 0),
+              KT_UI_NO_CHORD),
 };
 
 /* ---- rows --------------------------------------------------------------- */
@@ -191,6 +193,41 @@ static enum kt_list_result clear_filter(struct kt_list *l) {
     return filtered(l, before);
 }
 
+/* ---- multi-select ------------------------------------------------------- */
+
+void kt_list_mark_storage(struct kt_list *l, bool *marks, size_t capacity) {
+    l->marks = capacity ? marks : NULL;
+    l->mark_capacity = capacity;
+}
+
+bool kt_list_is_marked(const struct kt_list *l, size_t index) {
+    return l->marks && index < l->mark_capacity && l->marks[index];
+}
+
+void kt_list_set_marked(struct kt_list *l, size_t index, bool marked) {
+    if (l->marks && index < l->mark_capacity) l->marks[index] = marked;
+}
+
+void kt_list_clear_marks(struct kt_list *l) {
+    size_t i;
+    if (!l->marks) return;
+    for (i = 0; i < l->mark_capacity; i++) l->marks[i] = false;
+}
+
+size_t kt_list_marked_count(const struct kt_list *l) {
+    size_t i, n = 0, limit = l->count < l->mark_capacity ? l->count : l->mark_capacity;
+    if (!l->marks) return 0;
+    for (i = 0; i < limit; i++) n += l->marks[i] ? 1U : 0U;
+    return n;
+}
+
+static enum kt_list_result list_toggle_mark(struct kt_list *l) {
+    size_t idx = kt_list_index(l);
+    if (!l->marks || idx == KT_NONE || idx >= l->mark_capacity) return KT_LIST_HANDLED;
+    l->marks[idx] = !l->marks[idx];
+    return KT_LIST_MARKED;
+}
+
 /* ---- input -------------------------------------------------------------- */
 
 static enum kt_list_result list_perform(struct kt_list *l, int action) {
@@ -205,6 +242,7 @@ static enum kt_list_result list_perform(struct kt_list *l, int action) {
     case KT_LIST_FILTER: l->filtering = l->filter.focused = true; list_reveal(l); return KT_LIST_HANDLED;
     case KT_LIST_FILTER_ACCEPT: l->filtering = l->filter.focused = false; list_reveal(l); return KT_LIST_HANDLED;
     case KT_LIST_FILTER_CLEAR: return clear_filter(l);
+    case KT_LIST_TOGGLE_MARK: return list_toggle_mark(l);
     default: return KT_LIST_HANDLED;
     }
 }
@@ -257,6 +295,7 @@ uint32_t kt_list_scope(const struct kt_list *l) {
     scope = KT_LIST_SCOPE_BROWSE;
     if (l->matches) scope |= KT_LIST_SCOPE_FILTERABLE;
     if (filter_applied(l)) scope |= KT_LIST_SCOPE_FILTERED;
+    if (l->marks && l->mark_capacity) scope |= KT_LIST_SCOPE_MULTI;
     return scope;
 }
 
@@ -345,7 +384,7 @@ static struct kt_rect draw_icon(struct kt_canvas *canvas, struct kt_rect line, c
 }
 
 static void list_draw_item(const struct kt_list *l, struct kt_canvas *canvas, struct kt_rect row,
-                      const struct kt_list_item *item, bool selected) {
+                           const struct kt_list_item *item, size_t item_index, bool selected) {
     bool lit = selected && l->focused;
     struct kt_style title = lit ? l->style.title_selected : l->style.title;
     struct kt_style detail_ink = lit ? kt_ui_lit(l->style.detail, l->style.selection) : l->style.detail;
@@ -355,6 +394,12 @@ static void list_draw_item(const struct kt_list *l, struct kt_canvas *canvas, st
     if (selected) {
         title.attrs |= KT_BOLD;
         kt_ui_selection(canvas, row, l->focused, l->style.selection, l->style.bar, l->style.bar_unfocused);
+    }
+    if (l->marks) {
+        bool marked = kt_list_is_marked(l, item_index);
+        struct kt_style box = lit ? kt_ui_lit(l->style.title, l->style.selection) : (marked ? l->style.bar : l->style.detail);
+        (void)kt_text_aligned(canvas, line, marked ? "[x]" : "[ ]", KT_ALIGN_LEFT, box);
+        line = kt_rect_inset(line, 0, 0, 0, 4);
     }
     line = draw_icon(canvas, line, item, title, lit);
     if (item->detail && l->item_height == 2) {
@@ -377,7 +422,7 @@ static void draw_rows(const struct kt_list *l, struct kt_canvas *canvas, struct 
         if (line.y + line.height > body.y + body.height) line.height = body.y + body.height - line.y;
         row_item(l, row, &item);
         if (item.header) draw_header(l, canvas, line, item.title);
-        else list_draw_item(l, canvas, line, &item, row == l->selected);
+        else list_draw_item(l, canvas, line, &item, kt_list_row_item(l, row), row == l->selected);
         y += height;
         row++;
     }
@@ -386,9 +431,14 @@ static void draw_rows(const struct kt_list *l, struct kt_canvas *canvas, struct 
 static void list_draw_status(const struct kt_list *l, struct kt_canvas *canvas, struct kt_rect line, struct kt_rect body) {
     struct kt_ui_rows rows = list_rows_of(l);
     size_t shown = kt_ui_rows_shown(&rows, l->top, body.height);
-    char text[96];
+    size_t marked = kt_list_marked_count(l);
+    char text[128];
     if (!rows.count) return;
-    snprintf(text, sizeof(text), "%zu\xe2\x80\x93%zu of %zu", l->top + 1, l->top + shown, rows.count);
+    if (marked > 0)
+        snprintf(text, sizeof(text), "%zu\xe2\x80\x93%zu of %zu \xe2\x80\xa2 %zu selected",
+                 l->top + 1, l->top + shown, rows.count, marked);
+    else
+        snprintf(text, sizeof(text), "%zu\xe2\x80\x93%zu of %zu", l->top + 1, l->top + shown, rows.count);
     (void)kt_text_aligned(canvas, line, text, KT_ALIGN_LEFT, l->style.status);
 }
 
