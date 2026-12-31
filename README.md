@@ -112,8 +112,13 @@ Press **+** or **-** to count and **q** to quit. Keep the export in your
 shell profile for future builds. For a system install, `sudo make install`
 uses `/usr/local` by default.
 
-You can also copy `src/kettle` into your project and compile its `.c` files with
-your own.
+You can also integrate Kettle in any of these ways:
+
+- **CMake**: `add_subdirectory(kettle)` exposes `kettle::kettle` (full runtime + components) and `kettle::core` (portable zero-alloc core). Pass `-DKETTLE_BUILD_EXAMPLES=ON` or `-DKETTLE_BUILD_TESTS=ON` as needed.
+- **Single-file amalgamation**: `make amalgamate` generates `build/amalgamation/kettle.h` plus `kettle.c` (full library) and `kettle_core.c` (core only) to drop straight into your build.
+- **Shared library**: `make shared` builds `build/libkettle.so` (or `.dylib` on macOS).
+- **C++ compatibility**: All public headers carry `extern "C"` guards and compile cleanly under `-std=c++17 -Wall -Wextra -Werror -pedantic` (`make test-cxx`).
+- **Source copy**: Copy `src/kettle` into your project and compile its `.c` files with your own.
 
 ## What is in the box
 
@@ -199,13 +204,35 @@ diffs and moving graphs in one screen, and still drives it.
 
 Have you made something with Kettle? Open an issue and show it.
 
+## Performance
+
+Run `make bench` to measure throughput on your machine. Reference numbers from `bench/bench_kettle.c` (`-O2`, x86_64 Linux):
+
+| Benchmark | Result |
+| --- | --- |
+| Present full frame (truecolor, 200×60) | 0.92 ms/frame (1,088 FPS) |
+| Present 1% diff (truecolor, 200×60) | 0.11 ms/frame (9,300 FPS, 1,153 B/frame) |
+| Present full frame (256-color, 200×60) | 0.13 ms/frame (7,557 FPS) |
+| Present 1% diff (256-color, 200×60) | 0.11 ms/frame (9,354 FPS, 1,141 B/frame) |
+| Terminal parser (`term_feed`, 10 MiB mixed ASCII+SGR+scroll) | 150.0 ms (66.7 MiB/s) |
+| Fuzzy filter (100k paths, 10k hits) | 16.8 ms (rank: 1.13 ms) |
+| Textarea (16 KiB paste / 50 views) | 0.59 ms / 0.39 ms per view |
+| Tree draw (2,048 nodes) | 0.14 ms/frame |
+| Markdown (200 lines with code & emphasis) | 0.26 ms/frame |
+
 ## More to look at
 
 - [The pieces](docs/pieces.md): a picture and a complete program for each part.
 - [The guide](src/kettle/README.md): how it all works, in depth.
-- [The headers](src/kettle): the full reference.
-- [`examples/`](examples): `brew`, `gallery`, `components`, `themes`, `counter`, and
-  `workspace --shell` with a real shell in a pane.
+- [The headers](src/kettle): the full reference, including `kt_treeview`, `kt_diff`,
+  `kt_hexview`, `kt_statusbar_view`, `kt_kv_view`, `kt_sparkline`, and `kt_plot_series`.
+- [`examples/`](examples):
+  - **Flagship apps**: `sysmon` (system monitor with live `/proc` or `--demo`),
+    `logview` (structured log viewer with level filters and search),
+    `gitview` (commit list, file tree, and syntax-highlighted unified/split diff),
+    `hexview` (binary/ELF hex inspector).
+  - **Demos**: `brew`, `gallery`, `components`, `themes`, `counter`, and
+    `workspace --shell` with a real shell in a pane.
 
 ## Good to know
 
@@ -213,12 +240,17 @@ Have you made something with Kettle? Open an issue and show it.
   record the full hash with `git rev-parse HEAD`. Use `git switch --detach <hash>`
   in a fresh clone to build that version. Rebuild applications and the library
   together when upgrading.
-- **Linux and macOS** are tested. The runtime needs POSIX, so there is no Windows
-  support. The drawing core is plain C99 without system calls, and `make core`
+- **Linux, macOS, and BSD** are supported (FreeBSD/OpenBSD/NetBSD session signal
+  fallbacks included). The runtime needs POSIX, so there is no Windows support.
+  The drawing core is plain C99 without system calls or libm, and `make core`
   builds only that.
 - **Terminal support.** Use an interactive terminal with ANSI cursor addressing.
   Mouse reporting, bracketed paste and colour depend on the emulator. Raw mode
   delivers Ctrl-C as a key. See [example controls](src/kettle/README.md#run-the-examples).
+- **Modern terminal protocols.** Optional inline non-alt-screen mode
+  (`options.inline_rows`), Kitty keyboard protocol (`CSI u`, `options.kitty_keyboard`),
+  xterm `modifyOtherKeys`, strikethrough (`KT_STRIKETHROUGH`), and OSC 52 clipboard
+  (`kt_cmd_clipboard`).
 - **Unicode.** A cell stores its base character and up to three joined scalars.
   Longer emoji can appear shortened. Widths can differ by font or terminal,
   and right-to-left text is not reordered. See the [text limits](src/kettle/README.md#text-and-sizing-limits).
@@ -226,7 +258,9 @@ Have you made something with Kettle? Open an issue and show it.
 To work on Kettle itself, run `make check`. It tests the library, the programs in
 the documentation and the examples on real pseudo-terminals. `make sanitize` adds
 the compiler's undefined behaviour checks and, on Linux, memory checks.
-`make bench` prints median CPU times for text editing and wrapped logs.
+`make bench` runs text-editing/log benchmarks and `bench/bench_kettle.c`;
+`make test-cxx` checks C++17 headers and `make test-amalgamation` verifies the
+single-file build.
 
 ## License
 
