@@ -68,11 +68,17 @@ static struct pos skip_blanks(const struct line *l, struct pos p) {
 
 static struct pos one_scalar(const struct line *l, struct pos p) {
     const char *text;
+    size_t avail = 1;
     uint32_t cp;
     p = settle(l, p);
     if (p.span >= l->count) return p;
     text = l->spans[p.span].text + p.byte;
-    p.byte += kt_next_scalar(text, l->length[p.span] - p.byte, &cp);
+    {
+        size_t rem = l->length[p.span] - p.byte;
+        (void)avail;
+        if (rem && (unsigned char)text[0] < 0x80) { p.byte++; return settle(l, p); }
+        p.byte += kt_next_scalar(text, rem, &cp);
+    }
     return settle(l, p);
 }
 

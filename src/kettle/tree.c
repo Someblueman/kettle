@@ -1,4 +1,5 @@
 #include "tree.h"
+#include <limits.h>
 
 static bool visible(const struct kt_tree *t, size_t target) {
     unsigned depth = t->nodes[target].depth;
@@ -57,24 +58,41 @@ static size_t shown_selection(const struct kt_tree *t) {
 
 size_t kt_tree_scroll(const struct kt_tree *t, size_t scroll, int height) {
     size_t i, chosen = 0, selected;
+    unsigned hidden_depth = UINT_MAX;
     if (!t->count || height < 1) return scroll;
     selected = shown_selection(t);
-    for (i = 0; i < selected; i++) if (visible(t, i)) chosen++;
+    for (i = 0; i < selected; i++) {
+        unsigned depth = t->nodes[i].depth;
+        if (hidden_depth != UINT_MAX) {
+            if (depth > hidden_depth) continue;
+            hidden_depth = UINT_MAX;
+        }
+        chosen++;
+        if (!t->nodes[i].expanded) hidden_depth = depth;
+    }
     if (scroll > chosen) return chosen;
     return chosen >= scroll + (size_t)height ? chosen - (size_t)height + 1 : scroll;
 }
 
 void kt_tree_draw(struct kt_tree *t, struct kt_canvas *c, size_t *scroll, bool focused) {
     size_t i, ordinal = 0;
+    unsigned hidden_depth = UINT_MAX;
     int row = 0;
     if (!t->count) { kt_text(c, (struct kt_rect){0,0,c->width,1}, "No entries", KT_MUTED); return; }
     t->selected = shown_selection(t);
     *scroll = kt_tree_scroll(t, *scroll, c->height);
     for (i = 0; i < t->count && row < c->height; i++) {
         struct kt_tree_node *n = &t->nodes[i];
-        struct kt_style tone = i == t->selected && focused ? KT_SELECTED : n->style;
-        int indent = 1 + (int)n->depth * 2, x;
-        if (!visible(t, i) || ordinal++ < *scroll) continue;
+        struct kt_style tone;
+        int indent, x;
+        if (hidden_depth != UINT_MAX) {
+            if (n->depth > hidden_depth) continue;
+            hidden_depth = UINT_MAX;
+        }
+        if (!n->expanded) hidden_depth = n->depth;
+        if (ordinal++ < *scroll) continue;
+        tone = i == t->selected && focused ? KT_SELECTED : n->style;
+        indent = 1 + (int)n->depth * 2;
         for (x = 0; x < c->width; x++) kt_put(c, x, row, ' ', tone);
         if (i == t->selected) kt_put(c, 0, row, focused ? '>' : '*', tone);
         kt_put(c, indent, row, children(t, i) ? (n->expanded ? '-' : '+') : (c->unicode ? 0x2514 : '>'), tone);
@@ -85,8 +103,15 @@ void kt_tree_draw(struct kt_tree *t, struct kt_canvas *c, size_t *scroll, bool f
 
 bool kt_tree_click(struct kt_tree *t, size_t scroll, int row) {
     size_t i, ordinal = 0;
+    unsigned hidden_depth = UINT_MAX;
     if (row < 0 || scroll > KT_TREE_MAX_NODES) return false;
-    for (i = 0; i < t->count; i++) if (visible(t, i)) {
+    for (i = 0; i < t->count; i++) {
+        unsigned depth = t->nodes[i].depth;
+        if (hidden_depth != UINT_MAX) {
+            if (depth > hidden_depth) continue;
+            hidden_depth = UINT_MAX;
+        }
+        if (!t->nodes[i].expanded) hidden_depth = depth;
         if (ordinal++ == scroll + (size_t)row) { t->selected = i; return true; }
     }
     return false;

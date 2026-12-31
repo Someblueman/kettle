@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "program_internal.h"
+#include "output_internal.h"
 #include <string.h>
 
 /* Frames and terminal state. A frame is assembled in memory and leaves as one
@@ -79,34 +80,44 @@ bool kt_frame_resize(struct kt_program *p, int columns, int rows) {
 
 /* ---- terminal modes ----------------------------------------------------- */
 
-static void toggle(FILE *out, bool *applied, bool wanted, const char *on, const char *off) {
+static bool frame_grow(void *context, char **data, size_t *capacity, size_t needed) {
+    struct kt_program *p = context;
+    char *grown = kt_program_grow(p, *data, capacity, needed, 1);
+    if (!grown) return false;
+    *data = grown;
+    return true;
+}
+
+static void toggle(struct kt_sink *sink, bool *applied, bool wanted, const char *on, const char *off) {
     if (*applied == wanted) return;
-    fputs(wanted ? on : off, out);
+    (void)kt_sink_str(sink, wanted ? on : off);
     *applied = wanted;
 }
 
 /* Mouse reports always use the SGR encoding the input decoder understands. */
-static void mouse_emit(FILE *out, enum kt_mouse_mode from, enum kt_mouse_mode to) {
+static void mouse_emit(struct kt_sink *sink, enum kt_mouse_mode from, enum kt_mouse_mode to) {
     if (from == to) return;
-    fputs(mouse_off[from], out);
-    if (to == KT_MOUSE_OFF) fputs("\033[?1006l", out);
+    (void)kt_sink_str(sink, mouse_off[from]);
+    if (to == KT_MOUSE_OFF) (void)kt_sink_bytes(sink, "\033[?1006l", 8);
     else {
-        fputs(mouse_on[to], out);
-        if (from == KT_MOUSE_OFF) fputs("\033[?1006h", out);
+        (void)kt_sink_str(sink, mouse_on[to]);
+        if (from == KT_MOUSE_OFF) (void)kt_sink_bytes(sink, "\033[?1006h", 8);
     }
 }
 
 /* The terminal's own title is pushed on its title stack before the first
  * change and popped when frames stop asking for one. */
-static void title_emit(struct kt_program *p, const struct kt_frame *frame) {
+static void title_emit(struct kt_program *p, struct kt_sink *sink, const struct kt_frame *frame) {
     struct kt_modes *on = &p->applied;
     if (!frame->titled) {
-        toggle(p->out, &on->titled, false, "", "\033[23;2t");
+        toggle(sink, &on->titled, false, "", "\033[23;2t");
         return;
     }
     if (on->titled && !strcmp(on->title, frame->title)) return;
-    toggle(p->out, &on->titled, true, "\033[22;2t", "");
-    fprintf(p->out, "\033]2;%s\033\\", frame->title);
+    toggle(sink, &on->titled, true, "\033[22;2t", "");
+    (void)kt_sink_bytes(sink, "\033]2;", 4);
+    (void)kt_sink_str(sink, frame->title);
+    (void)kt_sink_bytes(sink, "\033\\", 2);
     memcpy(on->title, frame->title, sizeof(on->title));
 }
 
@@ -122,7 +133,7 @@ void kt_frame_reassert(struct kt_program *p) {
 }
 
 /* Taking over the screen clears it once; after that frames only overwrite. */
-static void modes_emit(struct kt_program *p, const struct kt_frame *frame) {
+static void modes_emit(struct kt_program *p, struct kt_sink *sink, const struct kt_frame *frame) {
     struct kt_modes *on = &p->applied;
     if (p->reassert) {
         /* The title saved when it was first changed is still on the terminal's stack. */
@@ -131,30 +142,30 @@ static void modes_emit(struct kt_program *p, const struct kt_frame *frame) {
         on->titled = titled;
     }
     if (!on->screen) {
-        if (p->options.alt_screen) fputs("\033[?1049h", p->out);
-        fputs("\033[H\033[2J", p->out);
+        if (p->options.alt_screen) (void)kt_sink_bytes(sink, "\033[?1049h", 8);
+        (void)kt_sink_bytes(sink, "\033[H\033[2J", 7);
         on->screen = true;
         kt_present_invalidate(&p->presenter);
     }
-    mouse_emit(p->out, on->mouse, frame->mouse);
+    mouse_emit(sink, on->mouse, frame->mouse);
     on->mouse = frame->mouse;
-    toggle(p->out, &on->paste, p->options.bracketed_paste, "\033[?2004h", "\033[?2004l");
-    toggle(p->out, &on->focus, p->options.focus_events, "\033[?1004h", "\033[?1004l");
-    title_emit(p, frame);
+    toggle(sink, &on->paste, p->options.bracketed_paste, "\033[?2004h", "\033[?2004l");
+    toggle(sink, &on->focus, p->options.focus_events, "\033[?1004h", "\033[?1004l");
+    title_emit(p, sink, frame);
 }
 
 /* The terminal cursor is left wherever the last cell was written, so it is
  * put back whenever anything was. */
-static void cursor_emit(struct kt_program *p, const struct kt_frame *frame, bool painted) {
+static void cursor_emit(struct kt_program *p, struct kt_sink *sink, const struct kt_frame *frame, bool painted) {
     struct kt_modes *on = &p->applied;
     bool moved = painted || on->cursor_hidden || on->cursor_x != frame->cursor_x ||
                  on->cursor_y != frame->cursor_y;
     if (!frame->cursor) {
-        toggle(p->out, &on->cursor_hidden, true, "\033[?25l", "\033[?25h");
+        toggle(sink, &on->cursor_hidden, true, "\033[?25l", "\033[?25h");
         return;
     }
-    if (moved) fprintf(p->out, "\033[%d;%dH", frame->cursor_y + 1, frame->cursor_x + 1);
-    toggle(p->out, &on->cursor_hidden, false, "\033[?25l", "\033[?25h");
+    if (moved) (void)kt_sink_cup(sink, frame->cursor_y + 1, frame->cursor_x + 1);
+    toggle(sink, &on->cursor_hidden, false, "\033[?25l", "\033[?25h");
     on->cursor_x = frame->cursor_x; on->cursor_y = frame->cursor_y;
 }
 
@@ -206,20 +217,24 @@ void kt_frame_leave(struct kt_program *p) {
 /* ---- frame -------------------------------------------------------------- */
 
 /* A terminal larger than the canvas keeps a margin the cells never reach. */
-static void margin_erase(struct kt_program *p) {
+static void margin_erase(struct kt_program *p, struct kt_sink *sink) {
     int row;
     if (p->terminal_columns > p->canvas.width)
-        for (row = 0; row < p->canvas.height; row++)
-            fprintf(p->out, "\033[%d;%dH\033[0m\033[K", row + 1, p->canvas.width + 1);
-    if (p->terminal_rows > p->canvas.height)
-        fprintf(p->out, "\033[%d;1H\033[0m\033[J", p->canvas.height + 1);
+        for (row = 0; row < p->canvas.height; row++) {
+            (void)kt_sink_cup(sink, row + 1, p->canvas.width + 1);
+            (void)kt_sink_bytes(sink, "\033[0m\033[K", 7);
+        }
+    if (p->terminal_rows > p->canvas.height) {
+        (void)kt_sink_cup(sink, p->canvas.height + 1, 1);
+        (void)kt_sink_bytes(sink, "\033[0m\033[J", 7);
+    }
 }
 
-static bool cells_emit(struct kt_program *p) {
+static bool cells_emit(struct kt_program *p, struct kt_sink *sink) {
     bool full = !p->presenter.valid;
-    if (!kt_present(&p->presenter, &p->canvas, p->out, &p->paint)) return false;
-    if (full) margin_erase(p);
-    return true;
+    if (!kt_present_sink(&p->presenter, &p->canvas, sink, &p->paint)) return false;
+    if (full) margin_erase(p, sink);
+    return !sink->error;
 }
 
 static void frame_begin(struct kt_program *p, struct kt_frame *frame) {
@@ -234,23 +249,36 @@ static void frame_begin(struct kt_program *p, struct kt_frame *frame) {
 
 bool kt_frame_render(struct kt_program *p) {
     struct kt_frame frame;
-    long start, end;
+    struct kt_sink sink;
+    size_t start, end;
     frame_begin(p, &frame);
     p->app->view(p->model, &frame);
     p->dirty = false;
-    rewind(p->out);
-    if (!p->options.no_synchronized_output) fputs(sync_begin, p->out);
-    start = ftell(p->out);
-    modes_emit(p, &frame);
-    if (!cells_emit(p)) { kt_program_fail(p); return false; }
-    cursor_emit(p, &frame, ftell(p->out) != start);
-    end = ftell(p->out);
+    kt_sink_init_grow(&sink, p->out_bytes, p->out_capacity, frame_grow, p);
+    if (!p->options.no_synchronized_output) (void)kt_sink_bytes(&sink, sync_begin, sizeof(sync_begin) - 1);
+    start = sink.length;
+    modes_emit(p, &sink, &frame);
+    if (!cells_emit(p, &sink)) {
+        p->out_bytes = sink.data;
+        p->out_capacity = sink.capacity;
+        kt_program_fail(p);
+        return false;
+    }
+    cursor_emit(p, &sink, &frame, sink.length != start);
+    end = sink.length;
+    p->out_bytes = sink.data;
+    p->out_capacity = sink.capacity;
     /* The frame cap paces what the terminal is sent. A frame that changed
      * nothing sent nothing, so the change that follows it need not wait. */
     if (end == start) return true;
     p->frame_at = p->backend->now(p->context) + p->frame_interval;
-    if (!p->options.no_synchronized_output) { fputs(sync_end, p->out); end += (long)sizeof(sync_end) - 1; }
-    if (fflush(p->out) != 0 || ferror(p->out) || !p->backend->write(p->context, p->out_bytes, (size_t)end)) {
+    if (!p->options.no_synchronized_output) {
+        (void)kt_sink_bytes(&sink, sync_end, sizeof(sync_end) - 1);
+        end = sink.length;
+        p->out_bytes = sink.data;
+        p->out_capacity = sink.capacity;
+    }
+    if (sink.error || !p->backend->write(p->context, p->out_bytes, end)) {
         kt_program_fail(p);
         return false;
     }

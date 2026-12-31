@@ -27,13 +27,12 @@ uint32_t kt_palette_rgb(unsigned index) {
     return (uint32_t)index << 16 | (uint32_t)index << 8 | index;
 }
 
-/* Squared distance weighted by how sensitive the eye is to each channel at
- * this level of red ("redmean"); integer arithmetic throughout. */
-static uint32_t distance(uint32_t a, uint32_t b) {
-    int32_t ar = (int32_t)(a >> 16 & 255U), br = (int32_t)(b >> 16 & 255U);
-    int32_t mean = (ar + br) / 2, dr = ar - br;
-    int32_t dg = (int32_t)(a >> 8 & 255U) - (int32_t)(b >> 8 & 255U);
-    int32_t db = (int32_t)(a & 255U) - (int32_t)(b & 255U);
+static const uint32_t ansi16_rgb[16] = {
+    0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd, 0x00cdcd, 0xe5e5e5,
+    0x7f7f7f, 0xff0000, 0x00ff00, 0xffff00, 0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff};
+
+static uint32_t distance_rgb(int32_t ar, int32_t ag, int32_t ab, int32_t br, int32_t bg, int32_t bb) {
+    int32_t mean = (ar + br) / 2, dr = ar - br, dg = ag - bg, db = ab - bb;
     return (uint32_t)(((512 + mean) * dr * dr) / 256 + 4 * dg * dg + ((767 - mean) * db * db) / 256);
 }
 
@@ -44,32 +43,40 @@ static unsigned level_below(unsigned value) {
     return level;
 }
 
-struct nearest { uint32_t rgb, distance; unsigned index; };
-
-static void consider(struct nearest *best, unsigned index) {
-    uint32_t d = distance(best->rgb, kt_palette_rgb(index));
-    if (d < best->distance) { best->distance = d; best->index = index; }
-}
-
 /* The nearest cube entry lies among the eight around the colour; the grey
  * ramp is short enough to try whole. */
 unsigned kt_rgb_to_256(uint32_t rgb) {
-    struct nearest best = {0, UINT32_MAX, 16};
-    unsigned r, g, b, corner, grey;
-    best.rgb = rgb &= UINT32_C(0xffffff);
-    r = level_below(rgb >> 16 & 255U); g = level_below(rgb >> 8 & 255U); b = level_below(rgb & 255U);
-    for (corner = 0; corner < 8; corner++)
-        consider(&best, 16 + 36 * (r + (corner >> 2 & 1U)) + 6 * (g + (corner >> 1 & 1U)) + b + (corner & 1U));
-    for (grey = 232; grey < 256; grey++) consider(&best, grey);
-    return best.index;
+    int32_t ar = (int32_t)(rgb >> 16 & 255U);
+    int32_t ag = (int32_t)(rgb >> 8 & 255U);
+    int32_t ab = (int32_t)(rgb & 255U);
+    unsigned r = level_below((unsigned)ar), g = level_below((unsigned)ag), b = level_below((unsigned)ab);
+    uint32_t best_dist = UINT32_MAX;
+    unsigned best_index = 16, corner, grey;
+    for (corner = 0; corner < 8; corner++) {
+        unsigned ri = r + (corner >> 2 & 1U), gi = g + (corner >> 1 & 1U), bi = b + (corner & 1U);
+        uint32_t d = distance_rgb(ar, ag, ab, cube_levels[ri], cube_levels[gi], cube_levels[bi]);
+        if (d < best_dist) { best_dist = d; best_index = 16 + 36 * ri + 6 * gi + bi; }
+    }
+    for (grey = 232; grey < 256; grey++) {
+        int32_t v = (int32_t)(8 + (grey - 232) * 10);
+        uint32_t d = distance_rgb(ar, ag, ab, v, v, v);
+        if (d < best_dist) { best_dist = d; best_index = grey; }
+    }
+    return best_index;
 }
 
 unsigned kt_rgb_to_16(uint32_t rgb) {
-    struct nearest best = {0, UINT32_MAX, 0};
-    unsigned index;
-    best.rgb = rgb & UINT32_C(0xffffff);
-    for (index = 0; index < 16; index++) consider(&best, index);
-    return best.index;
+    int32_t ar = (int32_t)(rgb >> 16 & 255U);
+    int32_t ag = (int32_t)(rgb >> 8 & 255U);
+    int32_t ab = (int32_t)(rgb & 255U);
+    uint32_t best_dist = UINT32_MAX;
+    unsigned best_index = 0, index;
+    for (index = 0; index < 16; index++) {
+        uint32_t p = ansi16_rgb[index];
+        uint32_t d = distance_rgb(ar, ag, ab, (int32_t)(p >> 16 & 255U), (int32_t)(p >> 8 & 255U), (int32_t)(p & 255U));
+        if (d < best_dist) { best_dist = d; best_index = index; }
+    }
+    return best_index;
 }
 
 /* ---- profile ------------------------------------------------------------ */

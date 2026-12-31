@@ -6,6 +6,20 @@ struct kt_screen *kt_term_screen(struct kt_terminal_model *t) {
     return t->alternate_active ? &t->alternate : &t->primary;
 }
 
+static int phys_y(const struct kt_screen *s, int y) {
+    int h = s->canvas.height;
+    int p = s->row_start + y;
+    return p >= h ? p - h : p;
+}
+
+struct kt_cell *kt_term_row(struct kt_screen *s, int y) {
+    return s->canvas.cells + (size_t)phys_y(s, y) * (size_t)s->canvas.stride;
+}
+
+const struct kt_cell *kt_term_row_const(const struct kt_screen *s, int y) {
+    return s->canvas.cells + (size_t)phys_y(s, y) * (size_t)s->canvas.stride;
+}
+
 struct kt_cell kt_term_blank(const struct kt_terminal_model *t) {
     struct kt_cell cell = t->pen;
     cell.glyph = ' '; cell.width = 1; cell.combining_count = 0; cell.attributes = 0;
@@ -14,14 +28,15 @@ struct kt_cell kt_term_blank(const struct kt_terminal_model *t) {
 }
 
 void kt_term_erase(struct kt_terminal_model *t, int y, int first, int last) {
-    struct kt_canvas *c = &kt_term_screen(t)->canvas;
+    struct kt_screen *s = kt_term_screen(t);
+    struct kt_canvas *c = &s->canvas;
     struct kt_cell empty = kt_term_blank(t), *row;
     int x;
     if (y < 0 || y >= c->height) return;
     if (first < 0) first = 0;
     if (last >= c->width) last = c->width - 1;
     if (last < first) return;
-    row = c->cells + (size_t)y * (size_t)c->stride;
+    row = kt_term_row(s, y);
     if (!row[first].width && first > 0) row[first - 1] = empty;
     if (row[last].width == 2 && last + 1 < c->width) row[last + 1] = empty;
     for (x = first; x <= last; x++) row[x] = empty;
@@ -32,6 +47,7 @@ void kt_term_scroll(struct kt_terminal_model *t, int top, int bottom, int amount
     struct kt_canvas *c = &s->canvas;
     int count = amount < 0 ? -amount : amount, i;
     size_t stride = (size_t)c->stride;
+    size_t row_bytes = (size_t)c->width * sizeof(*c->cells);
     if (top < 0 || bottom >= c->height || top > bottom) return;
     if (count > bottom - top + 1) count = bottom - top + 1;
     if (!count) return;
@@ -39,18 +55,28 @@ void kt_term_scroll(struct kt_terminal_model *t, int top, int bottom, int amount
         if (!t->alternate_active && top == 0 && bottom == c->height - 1 && t->history_rows) {
             for (i = 0; i < count; i++) {
                 size_t slot = (t->history_start + t->history_count) % t->history_rows;
-                memcpy(t->history + slot * stride, c->cells + (size_t)i * stride, stride * sizeof(*c->cells));
+                memcpy(t->history + slot * stride, kt_term_row_const(s, i), stride * sizeof(*c->cells));
                 if (t->history_count == t->history_rows) t->history_start = (t->history_start + 1) % t->history_rows;
                 else t->history_count++;
                 t->history_serial++;
             }
         }
-        memmove(c->cells + (size_t)top * stride, c->cells + (size_t)(top + count) * stride,
-                (size_t)(bottom - top + 1 - count) * stride * sizeof(*c->cells));
+        if (top == 0 && bottom == c->height - 1) {
+            s->row_start += count;
+            if (s->row_start >= c->height) s->row_start -= c->height;
+        } else {
+            for (i = top; i <= bottom - count; i++)
+                memcpy(kt_term_row(s, i), kt_term_row_const(s, i + count), row_bytes);
+        }
         for (i = bottom - count + 1; i <= bottom; i++) kt_term_erase(t, i, 0, c->width - 1);
     } else {
-        memmove(c->cells + (size_t)(top + count) * stride, c->cells + (size_t)top * stride,
-                (size_t)(bottom - top + 1 - count) * stride * sizeof(*c->cells));
+        if (top == 0 && bottom == c->height - 1) {
+            s->row_start -= count;
+            if (s->row_start < 0) s->row_start += c->height;
+        } else {
+            for (i = bottom; i >= top + count; i--)
+                memcpy(kt_term_row(s, i), kt_term_row_const(s, i - count), row_bytes);
+        }
         for (i = top; i < top + count; i++) kt_term_erase(t, i, 0, c->width - 1);
     }
 }
@@ -69,11 +95,11 @@ void kt_term_index(struct kt_terminal_model *t, bool reverse) {
 
 /* The cell before the cursor that a joining scalar attaches to, if any. */
 static struct kt_cell *join_base(struct kt_screen *s, int *x) {
-    struct kt_canvas *c = &s->canvas;
-    struct kt_cell *cell;
+    struct kt_cell *row, *cell;
     *x = s->wrap_pending ? s->x : s->x - 1;
     if (*x < 0) return NULL;
-    cell = &c->cells[(size_t)s->y * (size_t)c->stride + (size_t)*x];
+    row = kt_term_row(s, s->y);
+    cell = &row[*x];
     if (!cell->width && *x > 0) { cell--; (*x)--; }
     return cell->width ? cell : NULL;
 }
@@ -100,10 +126,59 @@ static bool join_glyph(struct kt_terminal_model *t, struct kt_screen *s, uint32_
     return true;
 }
 
+static void erase_cell_partner(struct kt_cell *row, int width, int x) {
+    struct kt_cell *cell = &row[x];
+    if (!cell->width && x > 0) {
+        struct kt_cell blank = *cell;
+        blank.glyph = ' '; blank.width = 1; blank.combining_count = 0;
+        memset(blank.combining, 0, sizeof(blank.combining));
+        row[x - 1] = blank;
+    } else if (cell->width == 2 && x + 1 < width) {
+        struct kt_cell blank = *cell;
+        blank.glyph = ' '; blank.width = 1; blank.combining_count = 0;
+        memset(blank.combining, 0, sizeof(blank.combining));
+        row[x + 1] = blank;
+    }
+}
+
+size_t kt_term_ascii_run(struct kt_terminal_model *t, const unsigned char *bytes, size_t count) {
+    struct kt_screen *s = kt_term_screen(t);
+    struct kt_canvas *c = &s->canvas;
+    struct kt_cell pen = t->pen;
+    struct kt_cell *row;
+    size_t i = 0;
+    pen.width = 1;
+    pen.combining_count = 0;
+    memset(pen.combining, 0, sizeof(pen.combining));
+    row = kt_term_row(s, s->y);
+    while (i < count) {
+        unsigned char b = bytes[i];
+        if (b < 0x20 || b >= 0x7f) break;
+        if (s->wrap_pending) {
+            if (t->autowrap) {
+                kt_term_index(t, false);
+                s->x = 0;
+                row = kt_term_row(s, s->y);
+            }
+            s->wrap_pending = false;
+        }
+        if (row[s->x].width != 1) erase_cell_partner(row, c->width, s->x);
+        pen.glyph = b;
+        row[s->x] = pen;
+        s->x++;
+        if (s->x >= c->width) {
+            s->x = c->width - 1;
+            s->wrap_pending = t->autowrap;
+        }
+        i++;
+    }
+    return i;
+}
+
 void kt_term_glyph(struct kt_terminal_model *t, uint32_t cp) {
     struct kt_screen *s = kt_term_screen(t);
     struct kt_canvas *c = &s->canvas;
-    struct kt_cell *cell;
+    struct kt_cell *row, *cell;
     int width;
     if (cp == 0xadU) cp = '-'; /* tmux and wcwidth show a soft hyphen in one column */
     width = kt_codepoint_width(cp);
@@ -115,17 +190,30 @@ void kt_term_glyph(struct kt_terminal_model *t, uint32_t cp) {
     }
     if (width == 2 && c->width == 1) { cp = '?'; width = 1; }
     if (width == 2 && s->x == c->width - 1) { cp = ' '; width = 1; }
-    cell = &c->cells[(size_t)s->y * (size_t)c->stride + (size_t)s->x];
+    row = kt_term_row(s, s->y);
+    cell = &row[s->x];
     if (t->insert) {
         int x;
         if (!cell->width && s->x > 0) cell[-1] = cell[0] = kt_term_blank(t);
         memmove(cell + width, cell, (size_t)(c->width - s->x - width) * sizeof(*cell));
-        if (c->cells[(size_t)s->y * (size_t)c->stride + (size_t)c->width - 1].width == 2)
-            c->cells[(size_t)s->y * (size_t)c->stride + (size_t)c->width - 1] = kt_term_blank(t);
+        if (row[c->width - 1].width == 2) row[c->width - 1] = kt_term_blank(t);
         /* A wide character that moved is no longer the one here. */
         for (x = 0; x < width; x++) cell[x] = kt_term_blank(t);
     }
-    kt_put(c, s->x, s->y, cp, kt_cell_style(&t->pen));
+    erase_cell_partner(row, c->width, s->x);
+    if (width == 2) erase_cell_partner(row, c->width, s->x + 1);
+    *cell = t->pen;
+    cell->glyph = cp;
+    cell->width = (unsigned char)width;
+    cell->combining_count = 0;
+    memset(cell->combining, 0, sizeof(cell->combining));
+    if (width == 2) {
+        cell[1] = t->pen;
+        cell[1].glyph = ' ';
+        cell[1].width = 0;
+        cell[1].combining_count = 0;
+        memset(cell[1].combining, 0, sizeof(cell[1].combining));
+    }
     s->x += width;
     if (s->x >= c->width) { s->x = c->width - 1; s->wrap_pending = t->autowrap; }
 }
@@ -157,7 +245,7 @@ void kt_term_reset(struct kt_terminal_model *t) {
     for (i = 0; i < 2; i++) {
         struct kt_screen *s = i ? &t->alternate : &t->primary;
         size_t j, count = (size_t)t->max_columns * (size_t)t->max_rows;
-        s->x = s->y = s->saved_x = s->saved_y = s->top = 0;
+        s->x = s->y = s->saved_x = s->saved_y = s->top = s->row_start = 0;
         memset(s->saved_graphics, 0, sizeof(s->saved_graphics)); s->saved_charset = 0;
         s->bottom = s->canvas.height - 1; s->wrap_pending = false; s->saved_pen = t->pen;
         for (j = 0; j < count; j++) s->canvas.cells[j] = t->pen;
@@ -179,6 +267,37 @@ bool kt_term_init(struct kt_terminal_model *t, struct kt_cell *primary, struct k
     return true;
 }
 
+static void swap_rows(struct kt_cell *a, struct kt_cell *b, int columns) {
+    int x;
+    for (x = 0; x < columns; x++) {
+        struct kt_cell tmp = a[x];
+        a[x] = b[x];
+        b[x] = tmp;
+    }
+}
+
+static void reverse_rows(struct kt_screen *s, int from, int to) {
+    size_t stride = (size_t)s->canvas.stride;
+    int width = s->canvas.width;
+    while (from < to) {
+        swap_rows(s->canvas.cells + (size_t)from * stride,
+                  s->canvas.cells + (size_t)to * stride, width);
+        from++;
+        to--;
+    }
+}
+
+/* Rotate physical rows left by row_start so logical row 0 is at physical row 0. */
+static void linearize_rows(struct kt_screen *s) {
+    int h = s->canvas.height;
+    int r = s->row_start;
+    if (!r || h <= 1) { s->row_start = 0; return; }
+    reverse_rows(s, 0, r - 1);
+    reverse_rows(s, r, h - 1);
+    reverse_rows(s, 0, h - 1);
+    s->row_start = 0;
+}
+
 bool kt_term_resize(struct kt_terminal_model *t, int columns, int rows) {
     int i, x, y;
     struct kt_cell empty = kt_term_blank(t);
@@ -186,6 +305,7 @@ bool kt_term_resize(struct kt_terminal_model *t, int columns, int rows) {
     if (columns == t->primary.canvas.width && rows == t->primary.canvas.height) return true;
     for (i = 0; i < 2; i++) {
         struct kt_screen *s = i ? &t->alternate : &t->primary;
+        linearize_rows(s);
         for (y = 0; y < t->max_rows; y++) for (x = 0; x < t->max_columns; x++) {
             struct kt_cell *cell = s->canvas.cells + (size_t)y * (size_t)t->max_columns + (size_t)x;
             if (x >= columns || x >= s->canvas.width || y >= rows || y >= s->canvas.height ||
@@ -211,7 +331,7 @@ void kt_term_draw(const struct kt_terminal_model *t, struct kt_canvas *out, size
         size_t logical = history - scroll + (size_t)y;
         const struct kt_cell *row = logical < history ?
             t->history + ((t->history_start + logical) % t->history_rows) * (size_t)t->max_columns :
-            s->canvas.cells + (logical - history) * (size_t)t->max_columns;
+            kt_term_row_const(s, (int)(logical - history));
         if (width > 0) kt_copy_cells(out, 0, y, row, width);
         if (cursor && !scroll && t->cursor_visible && y == s->y && s->x < width) {
             struct kt_cell *cell = out->cells + (size_t)y * (size_t)out->stride + (size_t)s->x;

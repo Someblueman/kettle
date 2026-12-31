@@ -179,21 +179,22 @@ static void marked_run(struct marked *m, const char *text, size_t length, struct
 int kt_ui_marked(struct kt_canvas *canvas, struct kt_rect area, const char *text, const char *pattern,
                  struct kt_style style, struct kt_style mark) {
     struct marked m;
-    size_t positions[KT_FUZZY_POSITIONS], at = 0, i;
+    size_t positions[KT_FUZZY_POSITIONS], at = 0, i, text_len;
     int score;
     if (!text) return 0;
     for (i = 0; i < KT_FUZZY_POSITIONS; i++) positions[i] = KT_NONE;
     score = pattern && pattern[0] ? kt_fuzzy(pattern, text, positions, KT_FUZZY_POSITIONS) : -1;
     if (score < 0) return kt_text_aligned(canvas, area, text, KT_ALIGN_LEFT, style);
+    text_len = strlen(text);
     m.count = m.used = 0;
-    for (i = 0; i < KT_FUZZY_POSITIONS && positions[i] != KT_NONE && positions[i] >= at; i++) {
+    for (i = 0; i < KT_FUZZY_POSITIONS && positions[i] != KT_NONE && positions[i] >= at && positions[i] < text_len; i++) {
         uint32_t cp;
-        size_t length = kt_next_scalar(text + positions[i], strlen(text + positions[i]), &cp);
+        size_t length = kt_next_scalar(text + positions[i], text_len - positions[i], &cp);
         marked_run(&m, text + at, positions[i] - at, style);
         marked_run(&m, text + positions[i], length, mark);
         at = positions[i] + length;
     }
-    marked_run(&m, text + at, strlen(text + at), style);
+    marked_run(&m, text + at, text_len - at, style);
     return kt_spans(canvas, area, m.spans, m.count);
 }
 

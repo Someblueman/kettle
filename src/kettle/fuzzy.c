@@ -16,8 +16,12 @@ enum {
 static uint32_t fold(uint32_t c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; }
 
 static size_t next(const char *text, uint32_t *cp) {
-    size_t used = kt_utf8_decode(text, strlen(text), cp);
-    if (!used) { *cp = (unsigned char)*text; used = 1; }
+    unsigned char first = (unsigned char)text[0];
+    size_t avail = 1, used;
+    if (first < 0x80) { *cp = first; return 1; }
+    while (avail < 4 && text[avail]) avail++;
+    used = kt_utf8_decode(text, avail, cp);
+    if (!used) { *cp = first; used = 1; }
     return used;
 }
 

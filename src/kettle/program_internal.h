@@ -162,9 +162,8 @@ struct kt_program {
     /* The theme in effect and the profile settled when the program began. */
     struct kt_paint paint;
     int terminal_columns, terminal_rows;
-    FILE *out;
     char *out_bytes;
-    size_t out_size;
+    size_t out_capacity;
     uint64_t frame_at, frame_interval;
     struct kt_modes applied;
     bool reassert;

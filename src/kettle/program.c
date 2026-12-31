@@ -684,9 +684,8 @@ static void state_release(struct kt_program *p) {
     held_release(p);
     while (queue_pop(p, &msg)) held_release(p);
     commands_release(p);
-    if (p->out) fclose(p->out);
-    free(p->out_bytes);
-    p->out = NULL; p->out_bytes = NULL;
+    p->out_bytes = kt_program_allocate(p, p->out_bytes, 0);
+    p->out_capacity = 0;
     p->queue = kt_program_allocate(p, p->queue, 0);
     p->cmds.items = kt_program_allocate(p, p->cmds.items, 0);
     p->timers = kt_program_allocate(p, p->timers, 0);
@@ -720,8 +719,9 @@ bool kt_program_begin(struct kt_program *p) {
     memset(&p->applied, 0, sizeof(p->applied));
     p->reassert = false;
     p->paint.profile = profile_settled(p);
-    p->out = open_memstream(&p->out_bytes, &p->out_size);
-    if (!p->out) { kt_program_end(p); return false; }
+    p->out_capacity = 4096;
+    p->out_bytes = kt_program_allocate(p, NULL, p->out_capacity);
+    if (!p->out_bytes) { p->out_capacity = 0; kt_program_end(p); return false; }
     if (p->app->init) { p->app->init(p->model, &p->cmds); perform(p); }
     if (p->running) resized(p, true);
     if (p->status < 0) { kt_program_end(p); return false; }

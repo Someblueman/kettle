@@ -43,9 +43,11 @@ static const struct language languages[] = {
 
 static bool listed(const char *list, const char *word, size_t length) {
     const char *at;
+    char first;
     if (!length) return false;
+    first = word[0];
     for (at = strchr(list, ' '); at && at[1]; at = strchr(at + 1, ' '))
-        if (!strncmp(at + 1, word, length) && at[1 + length] == ' ') return true;
+        if (at[1] == first && !strncmp(at + 1, word, length) && at[1 + length] == ' ') return true;
     return false;
 }
 

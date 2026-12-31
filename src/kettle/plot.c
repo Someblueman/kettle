@@ -5,14 +5,18 @@
 void kt_plot(struct kt_canvas *c, struct kt_rect r, const double *values,
              const bool *valid, size_t count, double maximum, struct kt_style style) {
     static const unsigned dots[2][4] = {{0, 1, 2, 6}, {3, 4, 5, 7}};
-    int x, y;
+    int64_t right = (int64_t)r.x + r.width, bottom = (int64_t)r.y + r.height;
+    int x0, x1, y0, y1, x, y;
     if (!values || !count || r.width <= 0 || r.height <= 0 ||
-        !isfinite(maximum) || maximum <= 0) return;
-    /* Iterate only visible cells, even for an enormous offscreen rectangle. */
-    for (y = 0; y < c->height; y++) for (x = 0; x < c->width; x++) {
+        !isfinite(maximum) || maximum <= 0 ||
+        right <= 0 || bottom <= 0 || r.x >= c->width || r.y >= c->height) return;
+    x0 = r.x < 0 ? 0 : r.x;
+    y0 = r.y < 0 ? 0 : r.y;
+    x1 = right < c->width ? (int)right : c->width;
+    y1 = bottom < c->height ? (int)bottom : c->height;
+    for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) {
         int64_t dx = (int64_t)x - r.x, dy = (int64_t)y - r.y;
         unsigned bits = 0, sub, columns = c->unicode ? 2U : 1U;
-        if (dx < 0 || dy < 0 || dx >= r.width || dy >= r.height) continue;
         for (sub = 0; sub < columns; sub++) {
             double position = ((double)dx * columns + sub) / ((double)r.width * columns);
             size_t sample = (size_t)(position * count);

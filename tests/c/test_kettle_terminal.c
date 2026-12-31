@@ -6,7 +6,11 @@ static struct kt_terminal_model t, other;
 static struct kt_cell primary[20*8], alternate[20*8], history[20*4];
 static struct kt_cell p2[20*8], a2[20*8], h2[20*4];
 static void feed(const char *s) { kt_term_feed(&t, s, strlen(s)); }
-static uint32_t at(int x, int y) { return (t.alternate_active ? alternate : primary)[y*20+x].glyph; }
+static int phys_y(const struct kt_screen *s, int y) { return (s->row_start + y) % s->canvas.height; }
+static uint32_t at(int x, int y) {
+    const struct kt_screen *s = t.alternate_active ? &t.alternate : &t.primary;
+    return s->canvas.cells[phys_y(s, y) * 20 + x].glyph;
+}
 
 static void graphics(void) {
     feed("\033(0lqqk\033(Bq");
@@ -67,6 +71,44 @@ static void insertion(void) {
     feed("\033[4l\033[1;1H\033[4;48;2;1;2;3m\033[2K");
     assert(at(0,0) == ' ' && primary[0].background == KT_RGB(1, 2, 3) && !primary[0].attributes);
     kt_term_reset(&t);
+}
+
+static void ring_scroll_and_fastpath(void) {
+    struct kt_cell visible[20 * 8];
+    struct kt_canvas c;
+    /* Primary scroll fills history, wraps row_start, reverse-scrolls, and resizes cleanly. */
+    kt_term_reset(&t);
+    feed("L0\r\nL1\r\nL2\r\nL3\r\nL4\r\nL5\r\nL6");
+    assert(t.primary.row_start != 0);
+    assert(at(0, 0) == 'L' && at(1, 0) == '3');
+    assert(at(0, 3) == 'L' && at(1, 3) == '6');
+    assert(kt_term_resize(&t, 12, 3));
+    assert(t.primary.row_start == 0);
+    assert(at(0, 0) == 'L' && at(1, 0) == '3');
+    assert(at(0, 2) == 'L' && at(1, 2) == '5');
+    assert(kt_init(&c, visible, sizeof(visible) / sizeof(visible[0]), 12, 3, true));
+    kt_term_draw(&t, &c, 0, false);
+    assert(visible[0].glyph == 'L' && visible[1].glyph == '3');
+    /* Reverse index at top scrolls screen down cleanly. */
+    feed("\033[1;1H\033MZ");
+    assert(at(0, 0) == 'Z' && at(0, 1) == 'L' && at(1, 1) == '3');
+    /* ASCII fast-path overwriting both halves of a wide character clears partner cleanly. */
+    kt_term_reset(&t);
+    assert(kt_term_resize(&t, 10, 4));
+    feed("\xe7\x95\x8c\xe7\x95\x8c");
+    assert(t.primary.canvas.cells[0].width == 2 && t.primary.canvas.cells[1].width == 0);
+    assert(t.primary.canvas.cells[2].width == 2 && t.primary.canvas.cells[3].width == 0);
+    feed("\033[1;2HXY");
+    assert(t.primary.canvas.cells[0].glyph == ' ' && t.primary.canvas.cells[0].width == 1);
+    assert(t.primary.canvas.cells[1].glyph == 'X' && t.primary.canvas.cells[1].width == 1);
+    assert(t.primary.canvas.cells[2].glyph == 'Y' && t.primary.canvas.cells[2].width == 1);
+    assert(t.primary.canvas.cells[3].glyph == ' ' && t.primary.canvas.cells[3].width == 1);
+    /* Alternate screen full scroll uses row_start without touching history. */
+    kt_term_reset(&t);
+    feed("\033[?1049hA0\r\nA1\r\nA2\r\nA3\r\nA4\r\nA5");
+    assert(t.alternate_active && t.history_count == 0);
+    assert(at(0, 0) == 'A' && at(1, 0) == '2' && at(0, 3) == 'A' && at(1, 3) == '5');
+    feed("\033[?1049l");
 }
 
 int main(void) {
@@ -158,6 +200,7 @@ int main(void) {
             assert(t.history_count <= 4 && t.reply_length <= sizeof(t.reply));
         }
     }
+    ring_scroll_and_fastpath();
     puts("terminal: emoji clusters, ASCII fallback, wrapping, RGB, erase, alternate screen, history, margins, edits, hostile sequences, every stream split and bounds passed");
     return 0;
 }

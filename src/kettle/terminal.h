@@ -4,7 +4,7 @@
 
 struct kt_screen {
     struct kt_canvas canvas;
-    int x, y, saved_x, saved_y, top, bottom;
+    int x, y, saved_x, saved_y, top, bottom, row_start;
     bool wrap_pending;
     struct kt_cell saved_pen;
     bool saved_graphics[2];

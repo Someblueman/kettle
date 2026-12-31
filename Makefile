@@ -88,10 +88,13 @@ test-pty: examples $(BUILD)/test-workspace-child $(BUILD)/kettle-program-fixture
 	$(BUILD)/test-program-pty
 	$(BUILD)/test-pty
 check: test pieces test-pty
-bench: $(BUILD)/bench-text
-	$(BUILD)/bench-text
 $(BUILD)/bench-text: tests/bench_text.c $(LIB)
 	$(CC) $(FLAGS) $^ -o $@
+$(BUILD)/kettle-bench: bench/bench_kettle.c $(LIB) | $(BUILD)
+	$(CC) $(FLAGS) $^ -o $@
+bench: $(BUILD)/bench-text $(BUILD)/kettle-bench
+	$(BUILD)/bench-text
+	$(BUILD)/kettle-bench
 # Address checks are Linux only here, as in the runs this was tested with.
 sanitize:
 	$(MAKE) BUILD_DIR=$(BUILD)/sanitize check \
